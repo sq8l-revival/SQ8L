@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 
 #include "Bitmap.h"
 
@@ -88,6 +89,75 @@ struct Hd {
                     std::hypot(std::max(px, 0.f), std::max(py, 0.f)) + std::min(std::max(px, py), 0.f) - rad;
                 const float a = clampf(0.5f - d, 0.f, 1.f);
                 if (a > 0) blend(x, y, shade((x + 0.5f - x0) / (x1 - x0), (y + 0.5f - y0) / (y1 - y0)), a * alpha);
+            }
+    }
+    // A filled polygon (any winding, may be concave), anti-aliased with 4x4 subsamples.
+    // Used for the SVG line layer: its outlines are thin filled shapes, not strokes.
+    void polygon(const std::pair<float, float>* p, int n, Color c, float scale = 1.f) {
+        if (n < 3) return;
+        float x0 = p[0].first * scale, y0 = p[0].second * scale, x1 = x0, y1 = y0;
+        for (int i = 1; i < n; i++) {
+            const float px = p[i].first * scale, py = p[i].second * scale;
+            x0 = std::min(x0, px), y0 = std::min(y0, py);
+            x1 = std::max(x1, px), y1 = std::max(y1, py);
+        }
+        auto inside = [p, n, scale](float px, float py) {
+            bool in = false;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                const float xi = p[i].first * scale, yi = p[i].second * scale;
+                const float xj = p[j].first * scale, yj = p[j].second * scale;
+                if ((yi > py) != (yj > py) && px < xi + (py - yi) * (xj - xi) / (yj - yi)) in = !in;
+            }
+            return in;
+        };
+        const Rect k = area(x0, y0, x1, y1, 1);
+        for (int Y = k.top; Y < k.bottom; Y++)
+            for (int X = k.left; X < k.right; X++) {
+                int cov = 0;
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++)
+                        cov += inside(X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f);
+                if (cov) blend(X, Y, c, cov * (1.f / 16.f));
+            }
+    }
+    // A whole SVG path: several subpaths filled together with SVG's default non-zero
+    // winding rule, so subpaths drawn in the opposite direction punch holes (e.g. the
+    // counters in "8"). `Poly` only needs `pts` and `n` members.
+    template <class Poly>
+    void polygons(const Poly* polys, int count, Color c, float scale = 1.f) {
+        if (count <= 0) return;
+        float x0 = polys[0].pts[0].first * scale, y0 = polys[0].pts[0].second * scale;
+        float x1 = x0, y1 = y0;
+        for (int k = 0; k < count; k++)
+            for (int i = 0; i < polys[k].n; i++) {
+                const float px = polys[k].pts[i].first * scale, py = polys[k].pts[i].second * scale;
+                x0 = std::min(x0, px), y0 = std::min(y0, py);
+                x1 = std::max(x1, px), y1 = std::max(y1, py);
+            }
+        auto winding = [polys, count, scale](float px, float py) {
+            int w = 0;
+            for (int k = 0; k < count; k++) {
+                const auto& p = polys[k];
+                for (int i = 0, j = p.n - 1; i < p.n; j = i++) {
+                    const float xi = p.pts[i].first * scale, yi = p.pts[i].second * scale;
+                    const float xj = p.pts[j].first * scale, yj = p.pts[j].second * scale;
+                    if (yi <= py) {
+                        if (yj > py && (xj - xi) * (py - yi) - (px - xi) * (yj - yi) > 0) ++w;
+                    } else if (yj <= py && (xj - xi) * (py - yi) - (px - xi) * (yj - yi) < 0) {
+                        --w;
+                    }
+                }
+            }
+            return w;
+        };
+        const Rect b = area(x0, y0, x1, y1, 1);
+        for (int Y = b.top; Y < b.bottom; Y++)
+            for (int X = b.left; X < b.right; X++) {
+                int cov = 0;
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++)
+                        cov += winding(X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f) != 0;
+                if (cov) blend(X, Y, c, cov * (1.f / 16.f));
             }
     }
     // A filled triangle (any winding).

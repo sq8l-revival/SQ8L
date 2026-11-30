@@ -1,5 +1,7 @@
 #include "HdPanel.h"
 
+#include "SvgLinesData.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -95,42 +97,8 @@ const Color kFrame = rgb(140, 141, 160), kRed = rgb(121, 1, 36), kPanel = rgb(54
 const Color kLine = rgb(136, 135, 153), kLabelColour = rgb(141, 142, 160), kMenuColour = rgb(119, 118, 136);
 const Color kLogo = rgb(147, 145, 168), kBezelRing = rgb(44, 43, 57);
 
-// Signal flow lines (segments with round ends, width) and the SYNC arrow.
-const struct {
-    float x0, y0, x1, y1, w;
-} kLines[] = {
-    {147.300f, 118.700f, 327.688f, 118.700f, 1.300f},  // OSC 1 -> filter
-    {327.688f, 118.700f, 363.812f, 144.500f, 1.300f},
-    {363.812f, 144.500f, 419.375f, 144.500f, 1.300f},
-    {148.100f, 118.700f, 148.100f, 147.000f, 2.400f},  // sync
-    {147.800f, 147.000f, 483.125f, 147.062f, 1.750f},  // OSC 2 -> DCA 4
-    {203.000f, 175.300f, 328.750f, 175.300f, 1.325f},  // OSC 3 -> filter
-    {328.750f, 175.300f, 364.688f, 149.625f, 1.325f},
-    {364.688f, 149.625f, 419.375f, 149.500f, 1.325f},
-    {480.750f, 144.500f, 511.300f, 144.500f, 1.500f},  // left / right outputs
-    {510.830f, 121.675f, 510.830f, 144.000f, 2.450f},
-    {480.750f, 149.500f, 511.175f, 149.500f, 1.500f},
-    {510.830f, 150.000f, 510.830f, 172.725f, 2.200f},
-    {202.250f, 120.500f, 215.312f, 120.500f, 1.700f},  // sync switch
-    {215.312f, 120.500f, 223.812f, 124.688f, 1.700f},
-    {253.625f, 141.500f, 260.125f, 144.488f, 1.700f},  // AM switch
-    {260.125f, 144.488f, 276.000f, 144.738f, 1.700f},
-};
-const float kArrow[6] = {141.69f, 123.38f, 154.19f, 123.56f, 148.0f, 133.75f};
-
-// The SQ8L logo: rectangles.
-const struct {
-    float x0, y0, x1, y1;
-} kLogoRects[] = {
-    {27.75f, 305.15f, 43.75f, 307.8f}, {27.4f, 305.4f, 29.8f, 315.0f},     {28.4f, 312.25f, 43.75f, 314.75f},  // S
-    {41.5f, 313.5f, 43.8f, 321.1f},    {26.25f, 319.25f, 43.5f, 321.85f},                                       //
-    {45.75f, 305.15f, 61.3f, 307.8f},  {45.4f, 305.65f, 47.8f, 321.85f},   {59.4f, 305.65f, 61.8f, 321.85f},   // Q
-    {45.5f, 319.25f, 54.25f, 321.85f}, {57.75f, 319.0f, 61.8f, 321.35f},                                       //
-    {64.25f, 307.75f, 65.15f, 319.25f},                                                                        // |
-    {67.75f, 305.15f, 82.75f, 307.8f}, {67.15f, 305.65f, 69.8f, 321.35f},  {81.4f, 305.4f, 83.8f, 321.6f},     // 8
-    {67.4f, 312.0f, 83.5f, 314.75f},   {67.75f, 319.25f, 83.25f, 321.85f},                                     //
-    {85.15f, 305.4f, 87.8f, 320.85f},  {85.4f, 319.25f, 101.85f, 321.85f},                                     // L
-};
+// The hand-drawn artwork (signal-lines.svg and logo.svg) is converted to polygons
+// at build time into SvgLinesData.h by tools/ui_layers.py. Both are drawn in this pass.
 
 // Labels: Arial (here Liberation Sans) bold italic 14 (menus) and 11 pixels, italic 10;
 // the left end of the baseline.
@@ -223,10 +191,10 @@ void drawPanel(Hd& hd, float S, TextRenderer& text) {
     // the displays
     bezel(hd, S, 23.2f, 41.2f, 271.4f, 69.4f);
     bezel(hd, S, 25.2f, 242.2f, 596.4f, 297.4f);
-    // the signal flow
-    for (const auto& l : kLines) hd.capsule(l.x0 * S, l.y0 * S, l.x1 * S, l.y1 * S, l.w / 2 * S, 1.f, kLine);
-    hd.triangle(kArrow[0] * S, kArrow[1] * S, kArrow[2] * S, kArrow[3] * S, kArrow[4] * S, kArrow[5] * S, kLine);
-    for (const auto& r : kLogoRects) hd.rect(r.x0 * S, r.y0 * S, r.x1 * S, r.y1 * S, kLogo);
+    // the hand-drawn signal-flow and logo layers, in form coordinates. Fill each whole
+    // path together so the logo's counter-clockwise subpaths cut holes (the "8").
+    hd.polygons(kSvgLines.data(), static_cast<int>(kSvgLines.size()), kLine, S);
+    hd.polygons(kSvgLogo.data(), static_cast<int>(kSvgLogo.size()), kLogo, S);
     for (const auto& l : kLabels) {
         Font f;
         f.face = "Arial";

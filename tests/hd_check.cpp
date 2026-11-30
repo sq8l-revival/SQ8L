@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
                   std::to_string(100 * area({boundingBox(dirty)}) / (626 * 430)) + "%)");
         view.knob(2).setValue(-70);
         view.lcd().writeText(5, 1, "+7", 0);
-        view.button("buttOsc2").setAniIdx(0);
+        view.button("buttOsc2").setAniIdx(2);  // restore its red start-up frame (was grey)
         view.ledAm().setValue(0);
         view.render(classic);
     }

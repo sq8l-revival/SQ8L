@@ -750,6 +750,34 @@ KnobModel makeKnobModel(const Sprite& sprite) {
                 std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end());
                 m.body[size_t(y * m.w + x)][c] = float(v[v.size() / 2]);
             }
+    // The pointer's rounded root covers the centre in every frame, so the median there is
+    // the pointer's bright hub rather than the knob. Fill that small disc from the body
+    // just outside it; the shading changes little over a pixel or two.
+    {
+        constexpr float kHub = 1.8f, kFrom = 2.6f;
+        std::array<float, 3> fill{};
+        int samples = 0;
+        for (int y = 0; y < m.h; y++)
+            for (int x = 0; x < m.w; x++) {
+                const float r = std::hypot(x + 0.5f - KnobModel::kCx, y + 0.5f - KnobModel::kCy);
+                if (r < kFrom - 0.25f || r > kFrom + 0.25f) continue;
+                const auto& p = m.body[size_t(y * m.w + x)];
+                fill[0] += p[0], fill[1] += p[1], fill[2] += p[2], samples++;
+            }
+        if (samples) {
+            for (float& c : fill) c /= float(samples);
+            for (int y = 0; y < m.h; y++)
+                for (int x = 0; x < m.w; x++) {
+                    const float dx = x + 0.5f - KnobModel::kCx, dy = y + 0.5f - KnobModel::kCy;
+                    const float r = std::hypot(dx, dy);
+                    if (r >= kHub) continue;
+                    m.body[size_t(y * m.w + x)] =
+                        r > 0.05f ? sample(m.body, m.w, m.h, KnobModel::kCx + dx / r * kFrom,
+                                           KnobModel::kCy + dy / r * kFrom)
+                                  : fill;
+                }
+        }
+    }
     const Color bg = sprite.frame(0).at(0, 0);
     auto lumaOf = [](const std::array<float, 3>& p) { return (p[0] * 3 + p[1] * 6 + p[2]) / 10; };
     const float bgLuma = float(luma(bg));

@@ -126,7 +126,7 @@ const struct {
 // lit along the bottom (brighter to the right) and the right side (from a few pixels below
 // the top).
 void bezel(Hd& hd, float S, float x0, float y0, float x1, float y1) {
-    const float r = 5.f;
+    const float r = 7.f;
     const float hx0 = x0 - 1.2f, hy0 = y0 - 1.2f, hx1 = x1 + 2.6f, hy1 = y1 + 1.6f;
     hd.roundRect(hx0 * S, hy0 * S, hx1 * S, hy1 * S, (r + 1.5f) * S, [=](float fx, float fy) {
         const float x = hx0 + fx * (hx1 - hx0), y = hy0 + fy * (hy1 - hy0);

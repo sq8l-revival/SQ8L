@@ -15,6 +15,20 @@ the single source the tool reads. `logo.svg` is the hand-drawn logo, likewise re
 Both middle-layer SVGs feed the **same** generated polygon header and are drawn in one
 `HdPanel` pass — there is no separate logo render step.
 
+## One-character segment assets
+
+`vfd-character.svg` and `led-digit.svg` are single-glyph segment sources, not panel layers.
+They use the renderer's sprite-pixel coordinates: 1 SVG unit = 1 form pixel at 100%. The
+shapes are the same **round-capped capsules** as `Hd::capsule` — no bevelled or pointed ends —
+with the 1.9x-radius, 28%-opacity glow copy that `drawGlyph` puts under each lit segment. The
+viewBox is cropped to that segment artwork (including the glow, but no bezel or background).
+Every segment is its own `<g id="seg-…">` with a `data-bit` matching
+`HdRenderer::vfdSegments` / `HdRenderer::ledSegments`. Segments start with `class="segment
+on"`; add `off` to that group for the dim unlit colour. The VFD file has 18 segments (`a1 a2
+b c d1 d2 e f g1 g2 h i j k l m underline dp`); the bank digit has 7 (`a b c d e f g`). They
+are meant to be duplicated per display cell, with the segment groups toggled — not scaled as
+one flat picture.
+
 `reference-original.png` is a copy of `docs/images/original_editor_start.png` — the original
 plugin's editor at 626 × 430, for comparison. `preview.png` and `test-100.png`, `test-150.png`,
 `test-200.png` are generated composites of the layers for review; they are not layers.

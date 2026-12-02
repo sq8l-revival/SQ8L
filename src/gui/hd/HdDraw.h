@@ -161,7 +161,8 @@ struct Hd {
             }
     }
     // A filled triangle (any winding).
-    void triangle(float ax, float ay, float bx, float by, float cx, float cy, Color c) {
+    void triangle(float ax, float ay, float bx, float by, float cx, float cy, Color c, float alpha = 1.f,
+                  float soft = 1.f) {
         const float area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
         if (std::fabs(area2) < 1e-3f) return;
         const float s = area2 > 0 ? 1.f : -1.f;
@@ -170,13 +171,13 @@ struct Hd {
             return s * ((px - x0) * ey - (py - y0) * ex) / l;  // > 0 outside
         };
         const Rect k =
-            area(std::min({ax, bx, cx}), std::min({ay, by, cy}), std::max({ax, bx, cx}), std::max({ay, by, cy}), 1);
+            area(std::min({ax, bx, cx}), std::min({ay, by, cy}), std::max({ax, bx, cx}), std::max({ay, by, cy}), soft);
         for (int y = k.top; y < k.bottom; y++)
             for (int x = k.left; x < k.right; x++) {
                 const float px = x + 0.5f, py = y + 0.5f;
                 const float d = std::max(
                     {edge(ax, ay, bx, by, px, py), edge(bx, by, cx, cy, px, py), edge(cx, cy, ax, ay, px, py)});
-                blend(x, y, c, clampf(0.5f - d, 0.f, 1.f));
+                blend(x, y, c, alpha * clampf(0.5f - d / soft, 0.f, 1.f));
             }
     }
 };

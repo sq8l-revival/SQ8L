@@ -848,7 +848,7 @@ void drawKnob(Hd& hd, const KnobModel& m, int frame, float ox, float oy, float S
     const float cx = ox + KnobModel::kCx * S, cy = oy + KnobModel::kCy * S;
     for (int i = 0; i < 9; i++) {
         const float t = (-135.f + 33.75f * i) * kPi / 180.f, sx = std::sin(t), sy = -std::cos(t);
-        hd.capsule(cx + sx * 15.9f * S, cy + sy * 15.9f * S, cx + sx * 17.8f * S, cy + sy * 17.8f * S, 0.62f * S, 1.f,
+        hd.capsule(cx + sx * 15.9f * S, cy + sy * 15.9f * S, cx + sx * 18.8f * S, cy + sy * 18.8f * S, 0.62f * S, 1.f,
                    m.tick, opacity);
     }
     const float t = frame >= 0 && frame < int(m.angle.size()) ? m.angle[size_t(frame)] : 0.f;

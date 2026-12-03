@@ -79,15 +79,66 @@ Color withGrain(Color c, float levels) {
     return rgb(clampi(ch(c, 16) + d, 0, 255), clampi(ch(c, 8) + d, 0, 255), clampi(ch(c, 0) + d, 0, 255));
 }
 
+// The grain values for the whole window at one scale. The surfaces overlap (the frame is
+// mostly covered by the two panel surfaces), so sampling the lattice once per pixel and
+// reusing it for every layer avoids evaluating the same grain several times.
+struct GrainMap {
+    float scale = 0.f;
+    int w = 0, h = 0;
+    std::vector<float> px;
+};
+
+const GrainMap& grainMapFor(float S, int w, int h) {
+    static GrainMap map;
+    if (map.scale != S || map.w != w || map.h != h) {
+        map.scale = S;
+        map.w = w;
+        map.h = h;
+        map.px.resize(size_t(w) * size_t(h));
+        const std::vector<float>& g = grainLattice();
+        constexpr float off = kCells % 2 ? 0.5f : 0.f;
+        // Horizontal lattice indices and smoothstep weights are the same for every row.
+        std::vector<int> x0(static_cast<size_t>(w)), x1(static_cast<size_t>(w));
+        std::vector<float> tx(static_cast<size_t>(w));
+        for (int x = 0; x < w; x++) {
+            const float u = (x + 0.5f) / S * kCells - off;
+            const float u0 = std::floor(u);
+            float t = u - u0;
+            t = t * t * (3 - 2 * t);
+            tx[size_t(x)] = t;
+            x0[size_t(x)] = clampi(int(u0), 0, kGW - 1);
+            x1[size_t(x)] = clampi(int(u0) + 1, 0, kGW - 1);
+        }
+        for (int y = 0; y < h; y++) {
+            const float v = (y + 0.5f) / S * kCells - off;
+            const float v0 = std::floor(v);
+            float ty = v - v0;
+            ty = ty * ty * (3 - 2 * ty);
+            const int y0 = clampi(int(v0), 0, kGH - 1), y1 = clampi(int(v0) + 1, 0, kGH - 1);
+            const float* r0 = &g[size_t(y0) * kGW];
+            const float* r1 = &g[size_t(y1) * kGW];
+            float* out = &map.px[size_t(y) * size_t(w)];
+            const float it = 1.f - ty;
+            for (int x = 0; x < w; x++) {
+                const size_t i = size_t(x);
+                const float a = r0[x0[i]] * (1.f - tx[i]) + r0[x1[i]] * tx[i];
+                const float b = r1[x0[i]] * (1.f - tx[i]) + r1[x1[i]] * tx[i];
+                out[i] = a * it + b * ty;
+            }
+        }
+    }
+    return map;
+}
+
 // A surface: a rectangle (form coordinates) of colour c with `amount` of the grain; the
 // grain fades out from x = fadeFrom to x = fadeTo when they are given.
-void surface(Hd& hd, float S, float x0, float y0, float x1, float y1, Color c, float amount, float fadeFrom = 1e9f,
-             float fadeTo = 1e9f) {
-    hd.rect(x0 * S, y0 * S, x1 * S, y1 * S, [=](int X, int Y) {
+void surface(Hd& hd, float S, const GrainMap& gm, float x0, float y0, float x1, float y1, Color c, float amount,
+             float fadeFrom = 1e9f, float fadeTo = 1e9f) {
+    hd.rect(x0 * S, y0 * S, x1 * S, y1 * S, [=, &gm](int X, int Y) {
         if (amount == 0) return c;
-        const float x = (X + 0.5f) / S, y = (Y + 0.5f) / S;
+        const float x = (X + 0.5f) / S;
         const float a = x <= fadeFrom ? amount : amount * clampf((fadeTo - x) / (fadeTo - fadeFrom), 0.f, 1.f);
-        return a > 0 ? withGrain(c, a * grain(x, y)) : c;
+        return a > 0 ? withGrain(c, a * gm.px[size_t(Y) * size_t(gm.w) + size_t(X)]) : c;
     });
 }
 
@@ -180,14 +231,15 @@ void screw(Hd& hd, float S, float cx, float cy) {
 void drawPanel(Hd& hd, float S, TextRenderer& text) {
     // the window around the panel (grain behind the menus, fading out to the right), the
     // panel's outline and frame, the red band, the two surfaces
+    const GrainMap& gm = grainMapFor(S, hd.b.width(), hd.b.height());
     hd.fill(hd.clip, kOuter);  // (all of it: the window may be a fraction of a pixel larger)
-    surface(hd, S, 0, 0, 300, 22, kOuter, 0.69f, 230, 300);
-    surface(hd, S, 7, 22, 618, 409, kOutline, 0);
-    surface(hd, S, 9, 23, 616, 24, kRedShadow, 0);
-    surface(hd, S, 9, 24, 616, 407, kFrame, 1);
-    surface(hd, S, 9, 24, 616, 33, kRed, 0.8f);
-    surface(hd, S, 16, 33, 609, 81, kPanel, 1);
-    surface(hd, S, 16, 88, 609, 398, kPanel, 1);
+    surface(hd, S, gm, 0, 0, 300, 22, kOuter, 0.69f, 230, 300);
+    surface(hd, S, gm, 7, 22, 618, 409, kOutline, 0);
+    surface(hd, S, gm, 9, 23, 616, 24, kRedShadow, 0);
+    surface(hd, S, gm, 9, 24, 616, 407, kFrame, 1);
+    surface(hd, S, gm, 9, 24, 616, 33, kRed, 0.8f);
+    surface(hd, S, gm, 16, 33, 609, 81, kPanel, 1);
+    surface(hd, S, gm, 16, 88, 609, 398, kPanel, 1);
     // the displays
     bezel(hd, S, 23.2f, 41.2f, 271.4f, 69.4f);
     bezel(hd, S, 25.2f, 242.2f, 596.4f, 297.4f);

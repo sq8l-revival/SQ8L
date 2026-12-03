@@ -23,6 +23,17 @@ bool queryPointer(uintptr_t window, int& x, int& y) {
     return true;
 }
 
+bool primaryButtonDown(uintptr_t window) {
+    Display* d = display();
+    if (!d) return false;
+    ::Window root, child;
+    int rx, ry, wx, wy;
+    unsigned int mask = 0;
+    const ::Window w = window ? static_cast<::Window>(window) : DefaultRootWindow(d);
+    if (!XQueryPointer(d, w, &root, &child, &rx, &ry, &wx, &wy, &mask)) return false;
+    return (mask & Button1Mask) != 0;
+}
+
 void warpPointer(uintptr_t window, int x, int y) {
     Display* d = display();
     if (!d || !window) return;

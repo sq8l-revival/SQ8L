@@ -204,138 +204,221 @@ static void blurMask(std::vector<float>& buf, int w, int h, float sigma) {
     }
 }
 
-static void drawSegPoly(Hd& hd, const VfdLedPoly& poly, float ox, float oy, float S, Color c, bool lit,
-                        Color background, float glowGain = 1.f, float ghostBlur = 0.f, float ghostAlpha = 1.f,
-                        float edgeDarken = 0.f, bool doGlow = true, bool doCore = true) {
-    if (!poly.pts || poly.n < 3) return;
+// ---------------------------------------------------------------- segment sprites
+// Every segment shape is rasterised once per scale (and one of four subpixel phases) into
+// its unlit ghost, lit glow and lit core layers. A glyph is then only a handful of alpha
+// blits, so a cell costs the same whether it is drawn once or many times; the soft layers
+// are pre-baked, and the multi-pass segment is never rasterised per cell.
+struct SegLayer {
+    int x = 0, y = 0, w = 0, h = 0;  // relative to the cell's integer origin
+    std::vector<Color> color;
+    std::vector<float> alpha;
+    bool empty() const { return w <= 0 || h <= 0 || alpha.empty(); }
+};
+
+struct SegSprite {
+    SegLayer ghost, glow, core;
+    bool built = false;
+};
+
+struct SegmentSprites {
+    const SegmentFont* font = nullptr;
+    std::array<std::array<std::vector<SegSprite>, 4>, 4> phase;  // [phaseY][phaseX]
+};
+
+struct SegmentSpriteCache {
+    float scale = -1.f;
+    std::vector<SegmentSprites> fonts;
+};
+
+SegmentSpriteCache& segmentSpriteCache() {
+    static SegmentSpriteCache cache;
+    return cache;
+}
+
+SegmentSprites& spritesFor(const SegmentFont& font, float S) {
+    SegmentSpriteCache& cache = segmentSpriteCache();
+    if (cache.scale != S) {  // only the current zoom is kept (as requested)
+        cache.scale = S;
+        cache.fonts.clear();
+    }
+    for (SegmentSprites& f : cache.fonts)
+        if (f.font == &font) return f;
+    cache.fonts.emplace_back();
+    cache.fonts.back().font = &font;
+    return cache.fonts.back();
+}
+
+Color segColour(const SegmentFont& font, const Seg& s) {
+    return s.level < 1 ? mix(font.background, font.litColor, s.level) : font.litColor;
+}
+
+SegLayer layerForBox(const Rect& box) {
+    SegLayer l;
+    l.x = box.left;
+    l.y = box.top;
+    l.w = box.width();
+    l.h = box.height();
+    if (l.w > 0 && l.h > 0) {
+        l.color.resize(size_t(l.w) * size_t(l.h));
+        l.alpha.assign(size_t(l.w) * size_t(l.h), 0.f);
+    }
+    return l;
+}
+
+// `phaseX`/`phaseY` are the fractional part of the cell origin (0, .25, .5, .75). The
+// layer's x/y are relative to floor(cell origin), so every cell with the same phase can
+// reuse it.
+void buildSegmentSprite(SegSprite& sprite, const SegmentFont& font, const Seg& seg, float S, float phaseX,
+                        float phaseY, bool withGhost) {
+    sprite = {};
+    sprite.built = true;
+    if (!seg.poly || seg.poly->n < 3) return;
+
+    const VfdLedPoly& poly = *seg.poly;
     std::vector<std::pair<float, float>> pts(size_t(poly.n));
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     for (int i = 0; i < poly.n; i++) {
-        const float x = ox + poly.pts[i].first * S;
-        const float y = oy + poly.pts[i].second * S;
+        const float x = phaseX + poly.pts[i].first * S;
+        const float y = phaseY + poly.pts[i].second * S;
         pts[size_t(i)] = {x, y};
-        x0 = std::min(x0, x), y0 = std::min(y0, y);
-        x1 = std::max(x1, x), y1 = std::max(y1, y);
-    }
-    if (!lit) {
-        if (!doCore) return;
-        if (ghostBlur <= 0.f && edgeDarken <= 0.f) {
-            hd.polygon(pts.data(), int(pts.size()), ghostAlpha < 1.f ? mix(background, c, ghostAlpha) : c, 1.f);
-            return;
-        }
-        const float sigma = ghostBlur > 0.f ? std::max(0.5f, ghostBlur * S) : 0.f;
-        const int pad = int(std::ceil(std::max(sigma, edgeDarken > 0.f ? 0.55f * S : 0.f) * 3.f)) + 2;
-        Rect box{int(std::floor(x0)) - pad, int(std::floor(y0)) - pad, int(std::ceil(x1)) + pad + 1,
-                 int(std::ceil(y1)) + pad + 1};
-        box = box.intersect(hd.clip);
-        if (box.empty()) return;
-        const int bw = box.width(), bh = box.height();
-        std::vector<float> mask(size_t(bw * bh), 0.f);
-        const Rect core{std::max(box.left, int(std::floor(x0)) - 1), std::max(box.top, int(std::floor(y0)) - 1),
-                        std::min(box.right, int(std::ceil(x1)) + 2), std::min(box.bottom, int(std::ceil(y1)) + 2)};
-        for (int Y = core.top; Y < core.bottom; Y++) {
-            for (int X = core.left; X < core.right; X++) {
-                int cov = 0;
-                for (int sy = 0; sy < 4; sy++)
-                    for (int sx = 0; sx < 4; sx++)
-                        cov += polyInside(pts.data(), int(pts.size()), X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f);
-                if (cov) mask[size_t((Y - box.top) * bw + (X - box.left))] = cov * (1.f / 16.f);
-            }
-        }
-        std::vector<float> inner;
-        if (edgeDarken > 0.f) { inner = mask; blurMask(inner, bw, bh, std::max(0.6f, 0.55f * S)); }
-        if (sigma > 0.f) blurMask(mask, bw, bh, sigma);
-        for (int Y = box.top; Y < box.bottom; Y++)
-            for (int X = box.left; X < box.right; X++) {
-                const size_t idx = size_t((Y - box.top) * bw + (X - box.left));
-                const float a = mask[idx] * ghostAlpha;
-                if (a <= 0.001f) continue;
-                Color cc = c;
-                if (edgeDarken > 0.f) {
-                    const float t = clampf(inner[idx] * 2.2f, 0.f, 1.f);
-                    const Color dark = rgb(0, 0, 0);
-                    cc = mix(dark, c, 1.f - edgeDarken * (1.f - t));
-                }
-                hd.blend(X, Y, cc, a);
-            }
-        return;
+        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
     }
 
-    const float sigma = std::max(1.f, 1.1f * S);  // ~SVG blur stdDeviation in sprite px
-    const int pad = int(std::ceil(sigma * 3.f)) + 2;
-    Rect box{int(std::floor(x0)) - pad, int(std::floor(y0)) - pad, int(std::ceil(x1)) + pad + 1,
-             int(std::ceil(y1)) + pad + 1};
-    box = box.intersect(hd.clip);
-    if (box.empty()) return;
+    const float sigmaLit = std::max(1.f, 1.1f * S);
+    const float sigmaGhost = font.ghostBlur > 0.f ? std::max(0.5f, font.ghostBlur * S) : 0.f;
+    const float sigmaEdge = font.edgeDarken > 0.f ? std::max(0.6f, 0.55f * S) : 0.f;
+    const float maxSigma = std::max({sigmaLit, sigmaGhost, sigmaEdge});
+    const int pad = int(std::ceil(maxSigma * 3.f)) + 2;
+    const Rect box{int(std::floor(x0)) - pad, int(std::floor(y0)) - pad, int(std::ceil(x1)) + pad + 1,
+                   int(std::ceil(y1)) + pad + 1};
     const int bw = box.width(), bh = box.height();
+    if (bw <= 0 || bh <= 0) return;
+
+    // The expensive part: the shape's coverage, once per segment/phase.
     std::vector<float> mask(size_t(bw * bh), 0.f);
     const Rect core{std::max(box.left, int(std::floor(x0)) - 1), std::max(box.top, int(std::floor(y0)) - 1),
-                    std::min(box.right, int(std::ceil(x1)) + 2), std::min(box.bottom, int(std::ceil(y1)) + 2)};
+                    std::min(box.right, int(std::ceil(x1)) + 2),
+                    std::min(box.bottom, int(std::ceil(y1)) + 2)};
     for (int Y = core.top; Y < core.bottom; Y++) {
         for (int X = core.left; X < core.right; X++) {
             int cov = 0;
             for (int sy = 0; sy < 4; sy++)
                 for (int sx = 0; sx < 4; sx++)
-                    cov += polyInside(pts.data(), int(pts.size()), X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f);
+                    cov += polyInside(pts.data(), int(pts.size()), X + (sx + 0.5f) * 0.25f,
+                                      Y + (sy + 0.5f) * 0.25f);
             if (cov) mask[size_t((Y - box.top) * bw + (X - box.left))] = cov * (1.f / 16.f);
         }
     }
-    std::vector<float> glow;
-    if (doGlow) {
-        glow = mask;
-        blurMask(glow, bw, bh, sigma);
-    }
+
     std::vector<float> inner;
-    if (doCore && edgeDarken > 0.f) {
+    if (font.edgeDarken > 0.f) {
         inner = mask;
-        blurMask(inner, bw, bh, std::max(0.6f, 0.55f * S));
+        blurMask(inner, bw, bh, sigmaEdge);
     }
 
-    for (int Y = box.top; Y < box.bottom; Y++) {
-        for (int X = box.left; X < box.right; X++) {
-            const size_t idx = size_t((Y - box.top) * bw + (X - box.left));
-            if (doGlow) {
-                const float g = glow[idx];
-                if (g > 0.001f) hd.blend(X, Y, c, clampf(g * 2.2f * glowGain, 0.f, 1.f));
+    const Color litColour = segColour(font, seg);
+    if (withGhost) {
+        std::vector<float> ghost = mask;
+        if (sigmaGhost > 0.f) blurMask(ghost, bw, bh, sigmaGhost);
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < ghost.size(); i++) {
+            const float a = ghost[i] * font.ghostAlpha;
+            if (a <= 0.001f) continue;
+            Color cc = font.ghostColor;
+            if (font.edgeDarken > 0.f) {
+                const float t = clampf(inner[i] * 2.2f, 0.f, 1.f);
+                cc = mix(rgb(0, 0, 0), font.ghostColor, 1.f - font.edgeDarken * (1.f - t));
             }
-            if (doCore) {
-                const float a = mask[idx];
-                if (a > 0.001f) {
-                    Color cc = c;
-                    if (edgeDarken > 0.f) {
-                        const float t = clampf(inner[idx] * 2.2f, 0.f, 1.f);
-                        const Color dark = rgb(0, 0, 0);
-                        cc = mix(dark, c, 1.f - edgeDarken * (1.f - t));
-                    }
-                    hd.blend(X, Y, cc, a);
-                }
-            }
+            l.color[i] = cc;
+            l.alpha[i] = a;
         }
+        sprite.ghost = std::move(l);
     }
-    (void)background;
+
+    {
+        std::vector<float> glow = mask;
+        blurMask(glow, bw, bh, sigmaLit);
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < glow.size(); i++) {
+            const float a = clampf(glow[i] * 2.2f * font.glowGain, 0.f, 1.f);
+            if (a <= 0.001f) continue;
+            l.color[i] = litColour;
+            l.alpha[i] = a;
+        }
+        sprite.glow = std::move(l);
+    }
+
+    {
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < mask.size(); i++) {
+            const float a = mask[i];
+            if (a <= 0.001f) continue;
+            Color cc = litColour;
+            if (font.edgeDarken > 0.f) {
+                const float t = clampf(inner[i] * 2.2f, 0.f, 1.f);
+                cc = mix(rgb(0, 0, 0), litColour, 1.f - font.edgeDarken * (1.f - t));
+            }
+            l.color[i] = cc;
+            l.alpha[i] = a;
+        }
+        sprite.core = std::move(l);
+    }
 }
 
-// One character: unlit segments, then lit glows, then lit cores. (ox, oy) = cell origin in
-// window pixels, S = window pixels per sprite pixel.
+void blitLayer(Hd& hd, const SegLayer& layer, int ox, int oy) {
+    if (layer.empty()) return;
+    const int x0 = ox + layer.x, y0 = oy + layer.y;
+    const Rect r = Rect{x0, y0, x0 + layer.w, y0 + layer.h}.intersect(hd.clip);
+    if (r.empty()) return;
+    for (int y = r.top; y < r.bottom; y++) {
+        Color* dst = hd.b.row(y);
+        const size_t srcRow = size_t((y - y0) * layer.w + (r.left - x0));
+        for (int x = r.left; x < r.right; x++) {
+            const size_t i = srcRow + size_t(x - r.left);
+            const float a = layer.alpha[i];
+            if (a <= 0.001f) continue;
+            const Color c = layer.color[i];
+            dst[x] = a >= 1.f ? c : mix(dst[x], c, a);
+        }
+    }
+}
+
+// One character: unlit segments, then lit glows, then lit cores. Each segment's layers
+// are rasterised once per scale and reused for every cell and every redraw.
 void drawGlyph(Hd& hd, const SegmentFont& font, int frame, float ox, float oy, float S) {
     const uint32_t lit = frame >= 0 && frame < int(font.lit.size()) ? font.lit[size_t(frame)] : 0;
-    auto colour = [&](const Seg& s) {
-        return s.level < 1 ? mix(font.background, font.litColor, s.level) : font.litColor;
+
+    const float qx = std::round(ox * 4.f) * 0.25f;
+    const float qy = std::round(oy * 4.f) * 0.25f;
+    const int ix = int(std::floor(qx)), iy = int(std::floor(qy));
+    const int phaseX = int(std::lround((qx - float(ix)) * 4.f)) & 3;
+    const int phaseY = int(std::lround((qy - float(iy)) * 4.f)) & 3;
+
+    SegmentSprites& sprites = spritesFor(font, S);
+    auto& phase = sprites.phase[size_t(phaseY)][size_t(phaseX)];
+    if (phase.size() != font.segs.size()) phase.resize(font.segs.size());
+    auto layerOf = [&](size_t i) -> SegSprite& {
+        SegSprite& sp = phase[i];
+        if (!sp.built)
+            buildSegmentSprite(sp, font, font.segs[i], S, float(phaseX) * 0.25f, float(phaseY) * 0.25f,
+                               i < font.ghosts);
+        return sp;
     };
+
     for (size_t i = 0; i < font.ghosts; i++) {
         const Seg& s = font.segs[i];
-        if (s.drawable && s.poly && !(lit & (1u << i)))
-            drawSegPoly(hd, *s.poly, ox, oy, S, font.ghostColor, false, font.background, font.glowGain, font.ghostBlur, font.ghostAlpha, font.edgeDarken, false, true);
+        if (s.drawable && s.poly && !(lit & (1u << i))) blitLayer(hd, layerOf(i).ghost, ix, iy);
     }
     for (size_t i = 0; i < font.segs.size(); i++) {
         const Seg& s = font.segs[i];
         if (!s.drawable || !s.poly || !(lit & (1u << i))) continue;
-        drawSegPoly(hd, *s.poly, ox, oy, S, colour(s), true, font.background, font.glowGain, font.ghostBlur, font.ghostAlpha, font.edgeDarken, true, false);
+        blitLayer(hd, layerOf(i).glow, ix, iy);
     }
     for (size_t i = 0; i < font.segs.size(); i++) {
         const Seg& s = font.segs[i];
         if (!s.drawable || !s.poly || !(lit & (1u << i))) continue;
-        drawSegPoly(hd, *s.poly, ox, oy, S, colour(s), true, font.background, font.glowGain, font.ghostBlur, font.ghostAlpha, font.edgeDarken, false, true);
+        blitLayer(hd, layerOf(i).core, ix, iy);
     }
 }
 
@@ -994,22 +1077,39 @@ void HdRenderer::capture(const EditorView& v) {
         else
             add(r, [=](Hd& hd, float S) { drawButton(hd, f, r.left * S, r.top * S, S, frame); });
     }
-    // the displays, one item per character cell
+    // The displays: one item per display rather than per character cell, so the glow is not
+    // clipped at the cell edges (it used to be cut off at the top and right), and so the
+    // background is filled once before all the glyphs are drawn over it.
     for (const LcdDisplay* lcd : {&view.lcd(), &view.numLcd()}) {
         const Sprite* g = lcd->aniGif();
         if (!lcd->visible() || !(spriteIs(g, "charGIF") || spriteIs(g, "numCharGIF"))) continue;
         const SegmentFont* font = g->name() == "charGIF" ? &vfdFont(*g) : &ledDigitFont(*g);
+        struct CellDraw {
+            Rect r;
+            int frame;
+        };
+        std::vector<CellDraw> cells;
+        Rect grid{};
         for (int row = 0; row < lcd->rows(); row++)
             for (int col = 0; col < lcd->cols(); col++) {
                 const LcdDisplay::Cell& c = lcd->cell(col, row);
                 const int attr = c.attr >= lcd->numAttr() ? 0 : c.attr;
                 const int frame = attr + lcd->charMap()[c.ch] * lcd->numAttr();
                 const Rect r = absRect(*lcd, lcd->charX(col), lcd->charY(row), lcd->charWidth(), lcd->charHeight());
-                add(r, [=](Hd& hd, float S) {
-                                      hd.fill(hd.clip, font->background);
-                                      drawGlyph(hd, *font, frame, r.left * S, r.top * S, S);
-                                  });
+                cells.push_back({r, frame});
+                grid = grid.empty() ? r
+                                    : Rect{std::min(grid.left, r.left), std::min(grid.top, r.top),
+                                           std::max(grid.right, r.right), std::max(grid.bottom, r.bottom)};
             }
+        if (cells.empty()) continue;
+        constexpr int kGlowPad = 14;  // form pixels: enough for the widest glow at every zoom
+        const Rect item{grid.left - kGlowPad, grid.top - kGlowPad, grid.right + kGlowPad,
+                        grid.bottom + kGlowPad};
+        add(item, [=](Hd& hd, float S) {
+                              hd.fill(toWindow(grid, S), font->background);
+                              for (const CellDraw& c : cells)
+                                  drawGlyph(hd, *font, c.frame, c.r.left * S, c.r.top * S, S);
+                          });
     }
     // texts: the status bar and voices panels with their labels, the program name (the font
     // at the window's size; the panel is the clip, as the text is not exactly S times wider)
@@ -1138,9 +1238,15 @@ std::vector<Rect> HdRenderer::render(double scale, Bitmap& out, const std::vecto
                 }
         }
     }
-    for (const Rect& b : blits) {
-        Hd hd{out, b};
+    if (panelScale_ != scale || panel_.width() != W || panel_.height() != H) {
+        panel_.resize(W, H, 0);
+        Hd hd{panel_, full};
         drawPanel(hd, S, text_);
+        panelScale_ = scale;
+    }
+    for (const Rect& b : blits) {
+        const ImageView src{panel_.row(b.top) + b.left, b.width(), b.height(), panel_.width()};
+        out.blit(b.left, b.top, src);
     }
     for (size_t i = 0; i < items_.size(); i++)
         if (todo[i]) {

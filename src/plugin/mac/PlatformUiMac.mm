@@ -555,4 +555,8 @@ bool macRunLoopStep(double seconds) {
     return true;
 }
 
+bool macPrimaryMouseButtonDown() {
+    return ([NSEvent pressedMouseButtons] & 1) != 0;
+}
+
 }  // namespace sq8l::gui

@@ -879,6 +879,19 @@ KnobModel makeKnobModel(const Sprite& sprite) {
     for (auto& q : m.around)
         q = {q[0] / std::max(1.f, float(ch(bg, 16))), q[1] / std::max(1.f, float(ch(bg, 8))),
              q[2] / std::max(1.f, float(ch(bg, 0)))};
+    // Replace the old circular rim with the shadow just outside it. Bake this
+    // into the shared 1x image so the rotating grooves expose only the shadow.
+    constexpr float shadowEdge = KnobModel::kBody + 1.5f;
+    const auto originalShadow = m.around;
+    for (int y = 0; y < m.h; y++)
+        for (int x = 0; x < m.w; x++) {
+            const float dx = x + 0.5f - KnobModel::kCx, dy = y + 0.5f - KnobModel::kCy;
+            const float r = std::hypot(dx, dy);
+            if (r <= 0.f || r >= shadowEdge) continue;
+            const float k = shadowEdge / r;
+            m.around[size_t(y * m.w + x)] =
+                sample(originalShadow, m.w, m.h, KnobModel::kCx + dx * k, KnobModel::kCy + dy * k);
+        }
     m.angle.assign(size_t(sprite.count()), 0.f);
     long p[3] = {}, pn = 0;
     for (int f = 0; f < sprite.count(); f++) {
@@ -913,12 +926,23 @@ void drawKnob(Hd& hd, const KnobModel& m, int frame, float ox, float oy, float S
         Rect{int(std::lround(ox)), int(std::lround(oy)), int(std::lround(ox + m.w * S)), int(std::lround(oy + m.h * S))}
             .intersect(hd.clip);
     const float R = KnobModel::kBody, inner = R - 1.2f;
+    const float pointerAngle = frame >= 0 && frame < int(m.angle.size()) ? m.angle[size_t(frame)] : 0.f;
+    constexpr float grooveDepth = 0.5f;  // form pixels
+    constexpr float ridgeStep = 2.f * kPi / 10.f;
     for (int Y = area.top; Y < area.bottom; Y++) {
         Color* out = hd.b.row(Y);
         for (int X = area.left; X < area.right; X++) {
             const float sx = (X + 0.5f - ox) / S, sy = (Y + 0.5f - oy) / S;
             const float dx = sx - KnobModel::kCx, dy = sy - KnobModel::kCy, r = std::hypot(dx, dy);
-            const float a = clampf((R - r) * S + 0.5f, 0.f, 1.f);  // body coverage
+            float radius = R;
+            if (r >= R - grooveDepth - 0.5f / S && r <= R + 0.5f / S) {
+                // The broad crest is centered under the pointer, with rounded shoulders
+                // between it and the groove. Illumination stays fixed as the knob turns.
+                const float offset = std::fabs(std::remainder(std::atan2(dx, -dy) - pointerAngle, ridgeStep));
+                const float crest = clampf((0.44f - offset / ridgeStep) / 0.24f, 0.f, 1.f);
+                radius -= grooveDepth * (1.f - crest * crest * (3.f - 2.f * crest));
+            }
+            const float a = clampf((radius - r) * S + 0.5f, 0.f, 1.f);
             Color c = a < 1 ? times(out[X], sample(m.around, m.w, m.h, sx, sy)) : 0;
             if (a > 0) {  // body shading, sampled inside its anti-aliased edge
                 const float k = r > inner ? inner / r : 1.f;
@@ -934,8 +958,7 @@ void drawKnob(Hd& hd, const KnobModel& m, int frame, float ox, float oy, float S
         hd.capsule(cx + sx * 15.9f * S, cy + sy * 15.9f * S, cx + sx * 18.8f * S, cy + sy * 18.8f * S, 0.62f * S, 1.f,
                    m.tick, opacity);
     }
-    const float t = frame >= 0 && frame < int(m.angle.size()) ? m.angle[size_t(frame)] : 0.f;
-    const float sx = std::sin(t), sy = -std::cos(t);
+    const float sx = std::sin(pointerAngle), sy = -std::cos(pointerAngle);
     hd.capsule(cx + sx * 0.8f * S, cy + sy * 0.8f * S, cx + sx * 11.9f * S, cy + sy * 11.9f * S, 0.75f * S, 1.f,
                m.pointer, opacity);
 }

@@ -137,7 +137,10 @@ code and verified against the original plugin running inside an x86 emulator.
   where the original would have stolen a voice. The output is not rescaled, so many voices
   sounding together are louder: use *Output gain* above if needed.
 - Text (status bar, program name) uses Liberation Sans, a free font metrically compatible
-  with Arial, with anti-aliasing.
+  with Arial. At 100% the upright regular text comes from the hinted 11 px bitmap face
+  (generated from the legacy 1.07.5 outlines), cropped to ink with a uniform one-pixel gap
+  between letters; that reproduces the original's solid GDI pixels without the uneven side
+  bearings. Larger sizes and italic text use the anti-aliased outline font.
 - SEND/REQ to a hardware SQ-80/ESQ-1 over MIDI ports are not connected yet (SysEx import and
   export through files work).
 - Two original bugs could not be reproduced and were made safe: an integer division by zero

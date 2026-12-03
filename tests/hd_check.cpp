@@ -11,6 +11,7 @@
 
 #include "EditorView.h"
 #include "hd/HdRenderer.h"
+#include "text/PixelFontData.h"
 #include "text/StbTextRenderer.h"
 
 using namespace sq8l::gui;
@@ -126,6 +127,51 @@ int main(int argc, char** argv) {
 
     std::printf("Editor:\n");
     StbTextRenderer text{true};
+    {
+        const auto solid = [](const Bitmap& b) {
+            bool hasInk = false;
+            for (Color c : b.pixels()) {
+                if (c != 0 && c != 0xFFFFFF) return false;
+                hasInk |= c == 0xFFFFFF;
+            }
+            return hasInk;
+        };
+        const auto mixed = [](const Bitmap& b) {
+            for (Color c : b.pixels())
+                if (c != 0 && c != 0xFFFFFF) return true;
+            return false;
+        };
+        Font f;
+        f.height = -11;
+        f.color = 0xFFFFFF;
+        Bitmap b{300, 20};
+        text.drawText(b, 0, 0, Rect{0, 0, 300, 20}, f, "Welcome to SQ8L");
+        check(solid(b), "11 px upright regular text is the hinted bitmap (solid pixels)");
+        {
+            const fonts::PixelFont& pf = fonts::kLiberationSansRegular11;
+            bool tight = true;
+            for (int cp = 33; cp <= 126; cp++) {
+                const fonts::PixelGlyph& g = pf.glyphs[cp - pf.first];
+                tight = tight && g.w > 0 && g.xoff == 0 && g.advance == g.w + 1;
+            }
+            check(tight, "11 px bitmap glyphs are cropped to ink with 0 left / 1 right bearing");
+        }
+        check(text.textWidth(f, "! !") == 7, "bitmap measurement preserves the preview's word spacing");
+        text.setBitmapEnabled(false);
+        b.fill(0);
+        text.drawText(b, 0, 0, Rect{0, 0, 300, 20}, f, "Welcome to SQ8L");
+        check(mixed(b), "non-native scale keeps outlines even when the font rounds to 11 px");
+        text.setBitmapEnabled(true);
+        f.height = -14;
+        b.fill(0);
+        text.drawText(b, 0, 0, Rect{0, 0, 300, 20}, f, "Welcome to SQ8L");
+        check(mixed(b), "14 px text keeps the outline renderer (anti-aliased)");
+        f.height = -11;
+        f.italic = true;
+        b.fill(0);
+        text.drawText(b, 0, 0, Rect{0, 0, 300, 20}, f, "Welcome to SQ8L");
+        check(mixed(b), "11 px italic text keeps the outline renderer (anti-aliased)");
+    }
     EditorView view;
     view.setTextRenderer(&text);
     view.lcd().writeText(0, 0, "OCT SEMI FINE  WAVE  MOD1 DEP1 MOD2 DEP2 OSC1", 0);

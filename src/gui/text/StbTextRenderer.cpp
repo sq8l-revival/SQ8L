@@ -4,6 +4,8 @@
 #include <cmath>
 #include <vector>
 
+#include "PixelFontData.h"
+
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
 #include "../../../third_party/stb/stb_truetype.h"
@@ -54,6 +56,24 @@ struct StbTextRenderer::Sized {
     }
 };
 
+namespace {
+
+// Upright regular text at 100% is the original's GDI-hinted face, baked to whole pixels and
+// re-spaced with a uniform one-pixel gap. Anything else (italic, bold, and every larger
+// size) keeps stb_truetype's outline path.
+const fonts::PixelFont* pixelFont(const Font& font, bool enabled) {
+    const fonts::PixelFont& pf = fonts::kLiberationSansRegular11;
+    if (!enabled || !font.allowBitmap || font.height != -pf.height || font.italic || font.bold) return nullptr;
+    return &pf;
+}
+
+const fonts::PixelGlyph* pixelGlyph(const fonts::PixelFont* pf, unsigned char cp) {
+    if (!pf || cp < pf->first || cp > pf->last) return nullptr;
+    return &pf->glyphs[cp - pf->first];
+}
+
+}  // namespace
+
 StbTextRenderer::StbTextRenderer(bool antialias)
     : antialias_(antialias),
       regular_(std::make_unique<Face>(fonts::kLiberationSansRegular)),
@@ -87,8 +107,14 @@ StbTextRenderer::Sized& StbTextRenderer::sized(const Font& font) {
 
 int StbTextRenderer::textWidth(const Font& font, const std::string& text) {
     Sized& s = sized(font);
+    const fonts::PixelFont* pf = pixelFont(font, bitmapEnabled_);
     int w = 0;
-    for (unsigned char c : text) w += s.glyph(c).advance;
+    for (unsigned char c : text) {
+        if (const fonts::PixelGlyph* g = pixelGlyph(pf, c))
+            w += g->advance;
+        else
+            w += s.glyph(c).advance;
+    }
     return w;
 }
 
@@ -101,10 +127,26 @@ int StbTextRenderer::textAscent(const Font& font) { return sized(font).ascent; }
 
 void StbTextRenderer::drawText(Bitmap& target, int x, int y, const Rect& clip, const Font& font, const std::string& text) {
     Sized& s = sized(font);
+    const fonts::PixelFont* pf = pixelFont(font, bitmapEnabled_);
     const Rect c = clip.intersect(Rect{0, 0, target.width(), target.height()});
     int pen = x;
     const int baseline = y + s.ascent;
     for (unsigned char ch : text) {
+        if (const fonts::PixelGlyph* pg = pixelGlyph(pf, ch)) {
+            const uint8_t* mask = pf->masks + pg->mask;
+            for (int gy = 0; gy < pg->h; gy++) {
+                const int py = baseline + pg->yoff + gy;
+                if (py < c.top || py >= c.bottom) continue;
+                for (int gx = 0; gx < pg->w; gx++) {
+                    if (!mask[static_cast<size_t>(gy) * pg->w + gx]) continue;
+                    const int px = pen + pg->xoff + gx;
+                    if (px < c.left || px >= c.right) continue;
+                    target.setPixel(px, py, font.color);
+                }
+            }
+            pen += pg->advance;
+            continue;
+        }
         const Glyph& g = s.glyph(ch);
         for (int gy = 0; gy < g.h; gy++) {
             const int py = baseline + g.yoff + gy;

@@ -16,6 +16,7 @@ struct Font {
     int height = -11;
     bool bold = false, italic = false;
     Color color = 0;
+    bool allowBitmap = true;
 };
 
 class TextRenderer {

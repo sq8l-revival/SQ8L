@@ -200,6 +200,7 @@ public:
         host_.currentZoom = [this] { return zoom_; };
         host_.applyZoom = [this](int percent) { setZoom(percent); };
         rgb_.resize(static_cast<size_t>(EditorView::kWidth) * EditorView::kHeight * 3);
+        updateTextScale();
         view_->setTextRenderer(&text_);
 
         auto releaseHook = [this] {  // a native or drawn modal loop starts
@@ -550,6 +551,7 @@ protected:
     // The window was resized (OPTIONS -> Zoom, or the host's handle): note the zoom.
     void onResize(const ResizeEvent& ev) override {
         UI::onResize(ev);
+        updateTextScale();
         // The host sizing the window it had settled on before the editor existed (VST3 in
         // REAPER forces its own rect in postInit): ask for ours right back. This runs before
         // the host shows the window, so the editor never appears at the wrong size.
@@ -822,6 +824,10 @@ private:
             view_->render(probe_);
         }
         if (probe_.pixels() != frame_.pixels()) repaint();
+    }
+
+    void updateTextScale() {
+        text_.setBitmapEnabled(getWidth() == EditorView::kWidth && getHeight() == EditorView::kHeight);
     }
 
     // OPTIONS -> Zoom: resize the window (the host may adjust) and remember the choice.

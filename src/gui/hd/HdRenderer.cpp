@@ -1116,6 +1116,7 @@ void HdRenderer::capture(const EditorView& v) {
     auto scaled = [](const Font& font, float S) {
         Font f = font;
         f.height = int(std::lround(font.height * S));
+        f.allowBitmap = font.allowBitmap && S == 1.f;
         return f;
     };
     struct Text {

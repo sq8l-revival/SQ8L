@@ -16,9 +16,9 @@ constexpr int kW = 626, kH = 430;  // the form
 // The original's surfaces have a fine grey grain: about 1.65 levels of standard deviation,
 // a form pixel in size. Here: white noise on a grid of kCells x kCells points per form
 // pixel (fixed seed), a little correlated with its neighbours, smoothly interpolated at the
-// window's resolution: as strong as the original's at 1x (the grid's points fall on the
-// pixel centres there), finer and sharper than the original's pixels when enlarged.
-constexpr int kCells = 2;
+// window's resolution. One sample per form pixel sets the apparent grain size;
+// the lattice is normalized separately so changing the spacing keeps its strength.
+constexpr int kCells = 1;
 constexpr float kNeighbour = 0.1f;  // [k 1 k] filter across and down
 constexpr int kGW = kW * kCells + 1, kGH = kH * kCells + 1;
 

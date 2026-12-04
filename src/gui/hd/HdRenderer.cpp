@@ -452,19 +452,36 @@ Color bilinear(const std::vector<std::array<float, 3>>& img, int w, int h, float
                clampi(int(std::lround(v[2])), 0, 255));
 }
 
-// Keep the original lens and bezel, with a feathered edge over the HD panel.
-void drawLed(Hd& hd, ImageView frame, float ox, float oy, float S) {
-    hd.rect(ox, oy, ox + frame.width * S, oy + frame.height * S, [&](int x, int y) {
-        const float sx = clampf((x + 0.5f - ox) / S - 0.5f, 0.f, float(frame.width - 1));
-        const float sy = clampf((y + 0.5f - oy) / S - 0.5f, 0.f, float(frame.height - 1));
-        const int left = int(sx), top = int(sy);
-        const int right = std::min(left + 1, frame.width - 1);
-        const int bottom = std::min(top + 1, frame.height - 1);
-        const Color upper = mix(frame.at(left, top), frame.at(right, top), sx - left);
-        const Color lower = mix(frame.at(left, bottom), frame.at(right, bottom), sx - left);
-        const Color art = mix(upper, lower, sy - top);
-        const float radius = std::hypot(sx - 6.f, sy - 6.f);
-        return mix(hd.b.pixel(x, y), art, clampf(7.f - radius, 0.f, 1.f));
+// Indicator LED in form coordinates, evaluated at the output pixel centers.
+void drawLed(Hd& hd, bool on, float ox, float oy, float S) {
+    const auto smooth = [](float t) {
+        t = clampf(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    const auto disc = [&](float x, float y, float radius, float feather) {
+        return smooth(0.5f + (radius - std::hypot(x, y)) / feather);
+    };
+    const float edge = 1.f / S;
+
+    hd.rect(ox, oy, ox + 14.f * S, oy + 14.f * S, [&](int px, int py) {
+        const float x = (px + 0.5f - ox) / S, y = (py + 0.5f - oy) / S;
+        const float dx = x - 6.76f, dy = y - 6.84f;
+        const float bezel = disc(dx, dy, 5.75f, edge);
+        const float rimLight = smooth(0.383f + 0.066f * dx + 0.064f * dy);
+        const float recess = disc(x - 6.60f, y - 6.60f, 4.49f, edge);
+        const Color rim = mix(rgb(6, 4, 7), rgb(115, 107, 141), rimLight);
+        Color housing = mix(rim, rgb(9, 0, 0), recess);
+        // The lit lens casts red into the recess and across the rim.
+        if (on) housing = rgb(ch(housing, 16) + 30, ch(housing, 8), ch(housing, 0));
+        const Color base = mix(hd.b.pixel(px, py), housing, bezel);
+
+        const float lens = disc(x - 6.63f, y - 6.57f, 4.05f, edge);
+        const float brightness = smooth(1.18f - std::hypot(x - 6.70f, y - 6.55f) / 4.f);
+        Color glass = on ? mix(rgb(97, 0, 12), rgb(255, 0, 24), brightness)
+                         : mix(rgb(39, 0, 7), rgb(93, 0, 17), brightness);
+        const float reflection = disc(x - 5.58f, y - 5.45f, 0.62f, edge);
+        glass = mix(glass, on ? rgb(255, 123, 146) : rgb(200, 123, 138), reflection);
+        return mix(base, glass, lens);
     });
 }
 
@@ -1075,12 +1092,10 @@ void HdRenderer::capture(const EditorView& v) {
         add(r, [=](Hd& hd, float S) { drawKnob(hd, *m, frame, r.left * S, r.top * S, S, opacity); });
     }
     for (const AniDisplay* led : {&view.ledSync(), &view.ledAm(), &view.ledMono()}) {
-        const Sprite* sprite = led->aniGif();
-        if (!led->visible() || !spriteIs(sprite, "LedGIF")) continue;
-        const ImageView frame = sprite->frame(led->frameIndex());
-        if (!frame) continue;
-        const Rect r = absRect(*led, 0, 0, frame.width, frame.height);
-        add(r, [=](Hd& hd, float S) { drawLed(hd, frame, r.left * S, r.top * S, S); });
+        if (!led->visible() || !spriteIs(led->aniGif(), "LedGIF")) continue;
+        const Rect r = absRect(*led, 0, 0, 14, 14);
+        const bool on = led->frameIndex() == 1;
+        add(r, [=](Hd& hd, float S) { drawLed(hd, on, r.left * S, r.top * S, S); });
     }
     for (const GraphButton* b : view.buttons()) {
         const Sprite* g = b->aniGif();

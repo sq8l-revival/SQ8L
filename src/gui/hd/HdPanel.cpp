@@ -19,47 +19,43 @@ constexpr int kW = 626, kH = 430;  // the form
 // window's resolution. One sample per form pixel sets the apparent grain size;
 // the lattice is normalized separately so changing the spacing keeps its strength.
 constexpr int kCells = 1;
-constexpr float kNeighbour = 0.1f;  // [k 1 k] filter across and down
 constexpr int kGW = kW * kCells + 1, kGH = kH * kCells + 1;
 
-const std::vector<float>& grainLattice() {
-    static const std::vector<float> lattice = [] {
-        const size_t n = size_t(kGW) * kGH;
-        std::vector<float> w(n), t(n), g(n);
-        uint32_t s = 0x2545F491u;
-        auto next = [&s] {
-            s ^= s << 13, s ^= s >> 17, s ^= s << 5;
-            return (float(s >> 8) + 0.5f) * (1.f / 16777216.f);
-        };
-        for (size_t i = 0; i < n; i += 2) {  // Gaussian (Box-Muller)
-            const float r = std::sqrt(-2.f * std::log(next())), a = 6.2831853f * next();
-            w[i] = r * std::cos(a);
-            if (i + 1 < n) w[i + 1] = r * std::sin(a);
+std::vector<float> makeGrainLattice(float neighbourX, float neighbourY) {
+    const size_t n = size_t(kGW) * kGH;
+    std::vector<float> w(n), t(n), g(n);
+    uint32_t s = 0x2545F491u;
+    auto next = [&s] {
+        s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+        return (float(s >> 8) + 0.5f) * (1.f / 16777216.f);
+    };
+    for (size_t i = 0; i < n; i += 2) {  // Gaussian (Box-Muller)
+        const float r = std::sqrt(-2.f * std::log(next())), a = 6.2831853f * next();
+        w[i] = r * std::cos(a);
+        if (i + 1 < n) w[i + 1] = r * std::sin(a);
+    }
+    auto at = [](const std::vector<float>& v, int x, int y) {
+        return v[size_t(clampi(y, 0, kGH - 1)) * kGW + size_t(clampi(x, 0, kGW - 1))];
+    };
+    for (int y = 0; y < kGH; y++)
+        for (int x = 0; x < kGW; x++)
+            t[size_t(y) * kGW + x] = at(w, x, y) + neighbourX * (at(w, x - 1, y) + at(w, x + 1, y));
+    double sum2 = 0;
+    for (int y = 0; y < kGH; y++)
+        for (int x = 0; x < kGW; x++) {
+            const float v = at(t, x, y) + neighbourY * (at(t, x, y - 1) + at(t, x, y + 1));
+            g[size_t(y) * kGW + x] = v;
+            sum2 += double(v) * v;
         }
-        auto at = [](const std::vector<float>& v, int x, int y) {
-            return v[size_t(clampi(y, 0, kGH - 1)) * kGW + size_t(clampi(x, 0, kGW - 1))];
-        };
-        for (int y = 0; y < kGH; y++)
-            for (int x = 0; x < kGW; x++)
-                t[size_t(y) * kGW + x] = at(w, x, y) + kNeighbour * (at(w, x - 1, y) + at(w, x + 1, y));
-        double sum2 = 0;
-        for (int y = 0; y < kGH; y++)
-            for (int x = 0; x < kGW; x++) {
-                const float v = at(t, x, y) + kNeighbour * (at(t, x, y - 1) + at(t, x, y + 1));
-                g[size_t(y) * kGW + x] = v;
-                sum2 += double(v) * v;
-            }
-        const float norm = float(1.65 / std::sqrt(sum2 / double(n)));
-        for (float& v : g) v *= norm;
-        return g;
-    }();
-    return lattice;
+    const float norm = float(1.65 / std::sqrt(sum2 / double(n)));
+    for (float& v : g) v *= norm;
+    return g;
 }
 
 }  // namespace
 
 float grain(float x, float y) {
-    const std::vector<float>& g = grainLattice();
+    static const auto g = makeGrainLattice(0.1f, 0.1f);
     // grid point i at form x = (i + off) / kCells: at 1x the pixel centres fall on grid points
     constexpr float off = kCells % 2 ? 0.5f : 0.f;
     const float u = x * kCells - off, v = y * kCells - off;
@@ -68,7 +64,7 @@ float grain(float x, float y) {
     tx = tx * tx * (3 - 2 * tx), ty = ty * ty * (3 - 2 * ty);
     const int x0 = clampi(int(u0), 0, kGW - 1), x1 = clampi(int(u0) + 1, 0, kGW - 1);
     const int y0 = clampi(int(v0), 0, kGH - 1), y1 = clampi(int(v0) + 1, 0, kGH - 1);
-    auto at = [&g](int xx, int yy) { return g[size_t(yy) * kGW + xx]; };
+    auto at = [](int xx, int yy) { return g[size_t(yy) * kGW + xx]; };
     return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
 }
 
@@ -95,7 +91,8 @@ const GrainMap& grainMapFor(float S, int w, int h) {
         map.w = w;
         map.h = h;
         map.px.resize(size_t(w) * size_t(h));
-        const std::vector<float>& g = grainLattice();
+        // Match the panel crop's one-pixel correlation in each direction.
+        static const auto g = makeGrainLattice(0.238f, 0.233f);
         constexpr float off = kCells % 2 ? 0.5f : 0.f;
         // Horizontal lattice indices and smoothstep weights are the same for every row.
         std::vector<int> x0(static_cast<size_t>(w)), x1(static_cast<size_t>(w));

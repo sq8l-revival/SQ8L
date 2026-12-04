@@ -452,19 +452,20 @@ Color bilinear(const std::vector<std::array<float, 3>>& img, int w, int h, float
                clampi(int(std::lround(v[2])), 0, 255));
 }
 
-// LED (LedGIF 14x14): a dark bezel lit from the lower right around a red lens.
-void drawLed(Hd& hd, bool on, float ox, float oy, float S) {
-    const float cx = ox + 6.6f * S, cy = oy + 6.7f * S;
-    hd.disc(cx, cy, 5.7f * S, 1.f, [](float nx, float ny) {
-        return mix(rgb(14, 3, 7), rgb(126, 84, 112), clampf((nx + ny) * 0.8f - 0.3f, 0.f, 1.f));
+// Keep the original lens and bezel, with a feathered edge over the HD panel.
+void drawLed(Hd& hd, ImageView frame, float ox, float oy, float S) {
+    hd.rect(ox, oy, ox + frame.width * S, oy + frame.height * S, [&](int x, int y) {
+        const float sx = clampf((x + 0.5f - ox) / S - 0.5f, 0.f, float(frame.width - 1));
+        const float sy = clampf((y + 0.5f - oy) / S - 0.5f, 0.f, float(frame.height - 1));
+        const int left = int(sx), top = int(sy);
+        const int right = std::min(left + 1, frame.width - 1);
+        const int bottom = std::min(top + 1, frame.height - 1);
+        const Color upper = mix(frame.at(left, top), frame.at(right, top), sx - left);
+        const Color lower = mix(frame.at(left, bottom), frame.at(right, bottom), sx - left);
+        const Color art = mix(upper, lower, sy - top);
+        const float radius = std::hypot(sx - 6.f, sy - 6.f);
+        return mix(hd.b.pixel(x, y), art, clampf(7.f - radius, 0.f, 1.f));
     });
-    hd.disc(cx, cy, 4.3f * S, 1.f, [on](float nx, float ny) {
-        const float d = std::hypot(nx, ny);
-        return on ? mix(rgb(255, 3, 44), rgb(128, 0, 16), clampf((d - 0.55f) / 0.45f, 0.f, 1.f))
-                  : mix(rgb(84, 0, 15), rgb(40, 0, 6), clampf((d - 0.3f) / 0.7f, 0.f, 1.f));
-    });
-    hd.disc(cx - 1.5f * S, cy - 1.5f * S, 0.9f * S, 0.9f * S,  // the reflection
-            [on](float, float) { return on ? rgb(255, 196, 206) : rgb(196, 112, 128); }, on ? 0.55f : 0.75f);
 }
 
 // GraphButton's hover frame: 1 form pixel around the control (the page arrows).
@@ -1074,10 +1075,12 @@ void HdRenderer::capture(const EditorView& v) {
         add(r, [=](Hd& hd, float S) { drawKnob(hd, *m, frame, r.left * S, r.top * S, S, opacity); });
     }
     for (const AniDisplay* led : {&view.ledSync(), &view.ledAm(), &view.ledMono()}) {
-        if (!led->visible() || !spriteIs(led->aniGif(), "LedGIF")) continue;
-        const Rect r = absRect(*led, 0, 0, 14, 14);
-        const bool on = led->frameIndex() == 1;
-        add(r, [=](Hd& hd, float S) { drawLed(hd, on, r.left * S, r.top * S, S); });
+        const Sprite* sprite = led->aniGif();
+        if (!led->visible() || !spriteIs(sprite, "LedGIF")) continue;
+        const ImageView frame = sprite->frame(led->frameIndex());
+        if (!frame) continue;
+        const Rect r = absRect(*led, 0, 0, frame.width, frame.height);
+        add(r, [=](Hd& hd, float S) { drawLed(hd, frame, r.left * S, r.top * S, S); });
     }
     for (const GraphButton* b : view.buttons()) {
         const Sprite* g = b->aniGif();

@@ -191,38 +191,67 @@ void bezel(Hd& hd, float S, float x0, float y0, float x1, float y1) {
     hd.roundRect(x0 * S, y0 * S, x1 * S, y1 * S, r * S, [](float, float) { return Color(0); });
 }
 
-// A screw (all six are the same picture): a black head in a soft shadow, the recess's rim as
-// a ring lit along its upper half, brightest at the upper left, and a dark grey centre.
-// Measured from the original (form pixels; the ring's brightness at 22.5 + 45k degrees from
-// the right, clockwise).
-void screw(Hd& hd, float S, float cx, float cy) {
-    constexpr float kShadow = 8.6f, kHead = 6.0f, kRing = 3.25f, kRingHalf = 0.75f, kCentre = 2.4f;
-    constexpr float kRingLight[8] = {27, 25, 33, 36, 50, 33, 62, 60};
-    const Rect k = hd.area((cx - kShadow) * S, (cy - kShadow) * S, (cx + kShadow) * S, (cy + kShadow) * S, 0);
-    const Color head = rgb(13, 13, 15), centre = rgb(16, 16, 18);
-    const float edge = std::max(S * 0.3f, 1.f);  // the head's edge: a little soft, as in the original
-    for (int Y = k.top; Y < k.bottom; Y++)
-        for (int X = k.left; X < k.right; X++) {
-            const float dx = (X + 0.5f) / S - cx, dy = (Y + 0.5f) / S - cy, r = std::hypot(dx, dy);
-            if (r >= kShadow) continue;
-            Color* p = hd.b.row(Y) + X;
-            Color c = mix(*p, 0, 0.58f * clampf((kShadow - r) / (kShadow - kHead), 0.f, 1.f));
-            c = mix(c, head, clampf((kHead - r) * S / edge + 0.5f, 0.f, 1.f));
-            c = mix(c, centre, clampf((kCentre - r) * S + 0.5f, 0.f, 1.f));
-            const float ring = clampf((kRingHalf - std::fabs(r - kRing)) * S + 0.5f, 0.f, 1.f);
-            if (ring > 0) {
-                float a = std::atan2(dy, dx) * 57.29578f;  // 0 = right, 90 = down
-                if (a < 0) a += 360;
-                const float u = (a + 337.5f) / 45;  // (a - 22.5) / 45, wrapped
-                const int i0 = int(u) % 8, i1 = (i0 + 1) % 8;
-                const float f = u - std::floor(u);
-                float d = std::fabs(a - 215);  // the highlight at the upper left
-                d = std::min(d, 360 - d);
-                const float l =
-                    kRingLight[i0] + (kRingLight[i1] - kRingLight[i0]) * f + 40 * std::exp(-(d / 18) * (d / 18));
-                c = mix(c, rgb(int(l), int(l), int(l * 1.06f)), ring);
+// A round metal head with a square socket in a soft contact shadow.
+void screw(Hd& hd, float S, float cx, float cy, bool panelRim = false) {
+    constexpr float headRadius = 5.487f;
+    const float shadowRadius = panelRim ? 6.70f : 9.114f;
+    constexpr float socketHalf = 1.965f;
+    constexpr float headX = -0.365f, headY = -0.309f;
+    const float extent = panelRim ? 9.f : shadowRadius;
+    const Rect area = hd.area((cx - extent) * S, (cy - extent) * S,
+                              (cx + extent) * S, (cy + extent) * S, S);
+    const auto smooth = [](float t) {
+        t = clampf(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    const auto coverage = [S](float d) { return clampf(d * S + 0.5f, 0.f, 1.f); };
+    for (int Y = area.top; Y < area.bottom; ++Y)
+        for (int X = area.left; X < area.right; ++X) {
+            const float x = (X + 0.5f) / S - cx, y = (Y + 0.5f) / S - cy;
+            const float shadowDistance = std::hypot((x + 0.289f) * 1.006f, y + 0.143f);
+            const float shadowFade = smooth((shadowRadius - shadowDistance) / (shadowRadius - headRadius));
+            const float shadow = 0.471f * std::pow(shadowFade, 0.70f);
+            Color& pixel = hd.b.row(Y)[X];
+            Color color = mix(pixel, 0, shadow);
+            if (panelRim) {
+                // The painted edge of the mounting recess catches light beyond
+                // the contact shadow, strongest along its lower lip.
+                constexpr float rimRadius = 7.10f, rimWidth = 0.48f;
+                const float distance = (std::hypot(x + 0.42f, y - 0.11f) - rimRadius) / rimWidth;
+                const float rim = std::exp(-0.5f * distance * distance);
+                const float light = 0.105f + 0.004f * y;
+                color = mix(color, rgb(105, 105, 116), light * rim);
             }
-            *p = c;
+            const float sx = x - headX, sy = y - headY;
+            const float headDistance = std::hypot(sx * 0.869f, sy * 0.919f);
+            const float headCoverage = coverage(headRadius - headDistance);
+            if (headCoverage > 0.f) {
+                const float socketDistance = std::max(std::fabs(sx), std::fabs(sy));
+                const float socketCoverage = coverage(socketHalf - std::fabs(sx)) *
+                                             coverage(socketHalf - std::fabs(sy));
+                const float floorFade = smooth((socketHalf - socketDistance) / socketHalf);
+                const float floor = 1.07f + 19.90f * std::pow(floorFade, 0.62f);
+
+                // Two overlapping ramps blend the lighter shoulder into the
+                // dark metal beside the socket and toward the outside of the head.
+                const float shoulderIn = smooth((headDistance - 1.662f) / 1.10f);
+                const float shoulderOut = smooth((4.10f - headDistance) / 1.679f);
+                const float shoulder = shoulderIn * shoulderOut;
+                const float falloff = smooth((headRadius - headDistance) / 2.936f);
+                const float light = 2.f - 0.90f * sx + 1.58f * sy;
+                const float bevel = 22.71f * smooth(1.f - (socketDistance - socketHalf) / 1.2f) *
+                                    clampf(0.5f + (sx - sy) * 0.16f, 0.f, 1.f);
+                const float ringLight = 38.67f - 0.10f * sx - 8.53f * sy;
+                // A broad upper-left reflection with a small, brighter core.
+                const float gx = (sx + 5.14f) / 0.87f, gy = (sy + 2.97f) / 1.73f;
+                const float coreX = (sx + 4.35f) / 0.36f, coreY = (sy + 2.119f) / 0.45f;
+                const float glint = 400.f * std::exp(-0.5f * (gx * gx + gy * gy)) +
+                                    95.f * std::exp(-0.5f * (coreX * coreX + coreY * coreY));
+                const float metal = 5.76f + falloff * (light + bevel + glint) + ringLight * shoulder;
+                const int level = clampi(int(std::lround(metal + (floor - metal) * socketCoverage)), 0, 255);
+                color = mix(color, rgb(level, level, level), headCoverage);
+            }
+            pixel = color;
         }
 }
 
@@ -258,9 +287,10 @@ void drawPanel(Hd& hd, float S, TextRenderer& text) {
         const float embolden = l.style == kMenu ? 0.33f : l.style == kLabel ? 0.5f : 0.45f;
         text.drawTextScaled(hd.b, l.x * S, l.y * S, S, hd.clip, f, l.text, embolden);
     }
-    for (const auto& s : {std::pair{12.86f, 11.88f}, {612.88f, 11.88f}, {30.40f, 206.04f}, {595.40f, 206.07f},
-                          {12.80f, 418.96f}, {612.80f, 418.97f}})
-        screw(hd, S, s.first, s.second);
+    for (const auto& s : {std::pair{12.86f, 11.88f}, {612.88f, 11.88f}, {12.80f, 418.96f}, {612.80f, 418.97f}})
+        screw(hd, S, s.first, s.second, true);
+    screw(hd, S, 30.40f, 206.04f);
+    screw(hd, S, 595.40f, 206.07f);
 }
 
 }  // namespace sq8l::gui::hd

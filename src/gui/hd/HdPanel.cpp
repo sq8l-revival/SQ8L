@@ -170,6 +170,22 @@ const struct {
     {"Left", 502.000f, 117.000f, kSmall}, {"pan", 473.000f, 168.000f, kSmall}, {"Right", 499.000f, 185.875f, kSmall},
 };
 
+// Signed distance (form pixels, positive outside) to a rounded rectangle whose four corners
+// may have different radii. On an edge the selected radius cancels out, so this is continuous.
+float roundedDistance(float x, float y, float x0, float y0, float x1, float y1, const float r[4]) {
+    const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+    const float hx = (x1 - x0) * 0.5f, hy = (y1 - y0) * 0.5f;
+    const float px = x - cx, py = y - cy;
+    const float rad = px >= 0.f ? (py >= 0.f ? r[2] : r[1]) : (py >= 0.f ? r[3] : r[0]);
+    const float qx = std::fabs(px) - (hx - rad), qy = std::fabs(py) - (hy - rad);
+    return std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) + std::min(std::max(qx, qy), 0.f) - rad;
+}
+
+float smoothRamp(float v) {
+    v = clampf(v, 0.f, 1.f);
+    return v * v * (3.f - 2.f * v);
+}
+
 // A display bezel: the black opening (form coordinates) with rounded corners, in a dark ring,
 // lit along the bottom (brighter to the right) and the right side (from a few pixels below
 // the top).
@@ -186,6 +202,69 @@ void bezel(Hd& hd, float S, float x0, float y0, float x1, float y1) {
     hd.roundRect(hx0 * S, hy0 * S, (x1 + 1.6f) * S, (y1 + 0.6f) * S, (r + 1.f) * S,
                  [](float, float) { return kBezelRing; });
     hd.roundRect(x0 * S, y0 * S, x1 * S, y1 * S, r * S, [](float, float) { return Color(0); });
+}
+
+// At the top-right and bottom-left corners the base bezel's lit lip is clipped by the dark
+// ring and tapers away. Redraw the lip as a constant-width band over just those corners: it
+// follows the base bezel's lip path, and its colour fades into the ring around the corner
+// instead of the line thinning out. The other corners, the opening and the rest of the panel
+// stay exactly as the base bezel draws them.
+void bezelCornerFade(Hd& hd, float S, float x0, float y0, float x1, float y1, bool upperRight) {
+    constexpr float lipWidth = 1.0f;
+    constexpr float r = 7.f;
+    // Same lip centreline as the base bezel's visible lip. The corner band uses the base
+    // opening's radius, rather than the old fitted per-corner radii, so it fits the unchanged
+    // bezel geometry.
+    const float lx0 = x0 - 0.8f, ly0 = y0 - 0.8f, lx1 = x1 + 2.15f, ly1 = y1 + 1.15f;
+    const float lipRadius[4] = {r + 0.55f, r + 0.55f, r + 0.55f, r + 0.55f};
+    const float openRadius[4] = {r, r, r, r};
+    const Color ring = kBezelRing;
+    const Color bottomLow = rgb(96, 97, 117), bottomMid = rgb(114, 112, 136), bottomHigh = rgb(127, 127, 153);
+    const Color rightHigh = rgb(120, 118, 142);
+
+    const Rect area = upperRight
+        ? hd.area((x1 - 12.f) * S, (y0 - 2.f) * S, (x1 + 4.f) * S, (y0 + 18.f) * S, 1.f)
+        : hd.area((x0 - 2.f) * S, (y1 - 16.f) * S, (x0 + 18.f) * S, (y1 + 4.f) * S, 1.f);
+    for (int py = area.top; py < area.bottom; ++py) {
+        for (int px = area.left; px < area.right; ++px) {
+            const float x = (px + 0.5f) / S, y = (py + 0.5f) / S;
+            // Fade the whole treatment out along the straight edges so it meets the base
+            // bezel without a seam.
+            const float mx = upperRight ? smoothRamp((x - (x1 - 12.f)) / 2.f)
+                                        : smoothRamp(((x0 + 18.f) - x) / 8.f);
+            const float my = upperRight ? smoothRamp(((y0 + 18.f) - y) / 4.f)
+                                        : smoothRamp((y - (y1 - 16.f)) / 2.f);
+            const float mask = mx * my;
+            if (mask <= 0.f) continue;
+
+            const float lipDistance = roundedDistance(x, y, lx0, ly0, lx1, ly1, lipRadius);
+            const float outer = clampf(0.5f - (lipDistance - lipWidth * 0.5f) * S, 0.f, 1.f);
+            if (outer <= 0.f) continue;
+
+            // The wall inside the lip's outer edge; near the bottom it sits in shadow.
+            const float bottomWall = smoothRamp((y - (y1 - 9.f)) / 10.f);
+            Color colour = mix(ring, rgb(22, 23, 28), bottomWall);
+            const float lipCoverage = clampf(0.5f - (std::fabs(lipDistance) - lipWidth * 0.5f) * S, 0.f, 1.f);
+            if (lipCoverage > 0.f) {
+                // Keep the band's width; fade its colour to the ring near the two dark ends.
+                const float sideRight = smoothRamp((x - (x1 - 0.5f)) / 2.6f);
+                const float sideBottom = smoothRamp((y - (y1 - 0.5f)) / 1.8f);
+                const float rightFade = smoothRamp((y - (y0 + 1.5f)) / 12.f);
+                const float bottomFade = smoothRamp((x - (x0 + 0.5f)) / 8.f);
+                const float rightWeight = rightFade * sideRight;
+                const float bottomWeight = bottomFade * sideBottom;
+                const float midStep = smoothRamp((x - 133.f) / 10.f), highStep = smoothRamp((x - 238.f) / 12.f);
+                const Color bottomColour = mix(mix(bottomLow, bottomMid, midStep), bottomHigh, highStep);
+                const float weight = std::max(rightWeight, bottomWeight);
+                const Color lit = rightWeight > bottomWeight ? rightHigh : bottomColour;
+                colour = mix(ring, lit, weight);
+            }
+            // Keep the display opening black with the base bezel's radius.
+            const float opening = clampf(0.5f - roundedDistance(x, y, x0, y0, x1, y1, openRadius) * S, 0.f, 1.f);
+            colour = mix(colour, Color(0), opening);
+            hd.blend(px, py, colour, outer * mask);
+        }
+    }
 }
 
 // A round metal head with a square socket in a soft contact shadow.
@@ -266,9 +345,15 @@ void drawPanel(Hd& hd, float S, TextRenderer& text) {
     surface(hd, S, gm, 9, 24, 616, 33, kRed, 0.8f);
     surface(hd, S, gm, 16, 33, 609, 81, kPanel, 1);
     surface(hd, S, gm, 16, 88, 609, 398, kPanel, 1);
-    // the displays
+    // the displays, each with its base bezel. The top-right and bottom-left corner of each
+    // display gets the constant-width, fading lip; the top-left and bottom-right corners stay
+    // as the base bezel draws them.
     bezel(hd, S, 23.2f, 41.2f, 271.4f, 69.4f);
+    bezelCornerFade(hd, S, 23.2f, 41.2f, 271.4f, 69.4f, true);
+    bezelCornerFade(hd, S, 23.2f, 41.2f, 271.4f, 69.4f, false);
     bezel(hd, S, 25.2f, 242.2f, 596.4f, 297.4f);
+    bezelCornerFade(hd, S, 25.2f, 242.2f, 596.4f, 297.4f, true);
+    bezelCornerFade(hd, S, 25.2f, 242.2f, 596.4f, 297.4f, false);
     // the hand-drawn signal-flow and logo layers, in form coordinates. Fill each whole
     // path together so the logo's counter-clockwise subpaths cut holes (the "8").
     hd.polygons(kSvgLines.data(), static_cast<int>(kSvgLines.size()), kLine, S);

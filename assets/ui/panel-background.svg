@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="626" height="430" viewBox="0 0 626 430">
+  <title>SQ8L editor - background layer</title>
+  <desc>Panel, red band, text, logo, display bezels and screws. Overlay signal-lines.svg, then controls.png. Form coordinates, 100% = 626x430.</desc>
+  <defs>
+    <linearGradient id="bezel-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#35363e"/>
+      <stop offset="0.45" stop-color="#5e5f6a"/>
+      <stop offset="1" stop-color="#808192"/>
+    </linearGradient>
+    <linearGradient id="screw-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a4a4f"/>
+      <stop offset="0.5" stop-color="#26262a"/>
+      <stop offset="1" stop-color="#3e3e42"/>
+    </linearGradient>
+    <radialGradient id="screw-shadow">
+      <stop offset="0.7" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.58"/>
+    </radialGradient>
+    <pattern id="grain" width="64" height="64" patternUnits="userSpaceOnUse">
+      <image width="64" height="64" xlink:href="data:image/png;base64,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"/>
+    </pattern>
+  </defs>
+  <g id="panel">
+  <rect x="0" y="0" width="300" height="22" fill="#1b1b25"/>
+  <rect x="7" y="22" width="611" height="387" fill="#171720"/>
+  <rect x="9" y="23" width="607" height="1" fill="#15040c"/>
+  <rect x="9" y="24" width="607" height="383" fill="#8c8da0"/>
+  <rect x="9" y="24" width="607" height="383" fill="url(#grain)"/>
+  <rect x="9" y="24" width="607" height="9" fill="#790124"/>
+  <rect x="9" y="24" width="607" height="9" fill="url(#grain)"/>
+  <rect x="16" y="33" width="593" height="48" fill="#363545"/>
+  <rect x="16" y="33" width="593" height="48" fill="url(#grain)"/>
+  <rect x="16" y="88" width="593" height="310" fill="#363545"/>
+  <rect x="16" y="88" width="593" height="310" fill="url(#grain)"/>
+  </g>
+  <g id="displays">
+  <g class="bezel" data-opening="23.2,41.2 271.4,69.4">
+  <rect x="22" y="40" width="252" height="31" rx="6.5" fill="url(#bezel-light)"/>
+  <rect x="22" y="40" width="251" height="30" rx="6" fill="#2c2b39"/>
+  <rect x="23.2" y="41.2" width="248.2" height="28.2" rx="5" fill="#000000"/>
+</g>
+  <g class="bezel" data-opening="25.2,242.2 596.4,297.4">
+  <rect x="24" y="241" width="575" height="58" rx="6.5" fill="url(#bezel-light)"/>
+  <rect x="24" y="241" width="574" height="57" rx="6" fill="#2c2b39"/>
+  <rect x="25.2" y="242.2" width="571.2" height="55.2" rx="5" fill="#000000"/>
+</g>
+  </g>
+  <g id="labels" font-family="Liberation Sans, Arial, sans-serif" font-style="italic">
+    <text x="26.375" y="16.75" font-size="14" font-weight="bold" fill="#777688" stroke="#777688" stroke-width="0.35" xml:space="preserve">FILE</text>
+    <text x="72.375" y="16.75" font-size="14" font-weight="bold" fill="#777688" stroke="#777688" stroke-width="0.35" xml:space="preserve">OPTIONS</text>
+    <text x="150.375" y="16.75" font-size="14" font-weight="bold" fill="#777688" stroke="#777688" stroke-width="0.35" xml:space="preserve">INFO</text>
+    <text x="199.375" y="16.875" font-size="14" font-weight="bold" fill="#777688" stroke="#777688" stroke-width="0.35" xml:space="preserve">PANIC</text>
+    <text x="323.375" y="46.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">BANK</text>
+    <text x="388.5" y="46.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">WRITE</text>
+    <text x="444.25" y="46.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">INIT</text>
+    <text x="504.25" y="46.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">SEND</text>
+    <text x="555.375" y="46.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">REQ</text>
+    <text x="159.375" y="104.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">OSC 1-3</text>
+    <text x="279.125" y="104.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">DCA 1-3</text>
+    <text x="557.375" y="104.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">MONO</text>
+    <text x="108.25" y="122.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">SYNC</text>
+    <text x="40.25" y="132.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">MIX</text>
+    <text x="378.875" y="132.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">FILTER</text>
+    <text x="451.25" y="132.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">DCA 4</text>
+    <text x="255.25" y="137.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">AM</text>
+    <text x="554.375" y="143.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">MODES</text>
+    <text x="558.25" y="154.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">/ EMU</text>
+    <text x="56.375" y="363.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">LFO 1</text>
+    <text x="113.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">2</text>
+    <text x="160.25" y="363.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">3</text>
+    <text x="205.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">4</text>
+    <text x="250.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">ENV 1</text>
+    <text x="308.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">2</text>
+    <text x="355.25" y="363.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">3</text>
+    <text x="400.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">4</text>
+    <text x="447.125" y="363.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">MAT 1</text>
+    <text x="505.25" y="363.875" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">2</text>
+    <text x="551.25" y="363.75" font-size="11" font-weight="bold" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">3</text>
+    <text x="502" y="117" font-size="10" font-weight="normal" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">Left</text>
+    <text x="473" y="168" font-size="10" font-weight="normal" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">pan</text>
+    <text x="499" y="185.875" font-size="10" font-weight="normal" fill="#8d8ea0" stroke="#8d8ea0" stroke-width="0.35" xml:space="preserve">Right</text>
+  </g>
+  <g id="screws">
+  <g class="screw" transform="translate(12.86 11.88)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  <g class="screw" transform="translate(612.88 11.88)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  <g class="screw" transform="translate(30.4 206.04)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  <g class="screw" transform="translate(595.4 206.07)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  <g class="screw" transform="translate(12.8 418.96)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  <g class="screw" transform="translate(612.8 418.97)">
+  <circle r="8.6" fill="url(#screw-shadow)"/>
+  <circle r="6" fill="#0d0d0f"/>
+  <circle r="3.25" fill="none" stroke="url(#screw-ring)" stroke-width="1.5"/>
+  <circle r="2.4" fill="#101012"/>
+</g>
+  </g>
+</svg>

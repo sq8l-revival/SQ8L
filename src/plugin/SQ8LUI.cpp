@@ -68,6 +68,19 @@ namespace {
 
 int gEditorsOpened = 0;  // DAT_004c3070: the welcome text only shows in the first editor
 
+// True while the primary mouse button is held down anywhere on the screen. A live resize of
+// the window is owned by the host or window manager, which grabs the pointer, so the release
+// never reaches the editor as a MouseEvent. The platform still knows the button state.
+bool primaryMouseButtonDown() {
+#if defined(__APPLE__)
+    return sq8l::gui::macPrimaryMouseButtonDown();
+#elif defined(_WIN32)
+    return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+#else
+    return sq8l::x11::primaryButtonDown(0);
+#endif
+}
+
 // The engine side of the editor (the original reaches it through the form's master and
 // edit buffer pointers, the global sound library and CplugConfig).
 class PluginEditorHost final : public sq8l::gui::EditorHost {
@@ -187,6 +200,7 @@ public:
         host_.currentZoom = [this] { return zoom_; };
         host_.applyZoom = [this](int percent) { setZoom(percent); };
         rgb_.resize(static_cast<size_t>(EditorView::kWidth) * EditorView::kHeight * 3);
+        updateTextScale();
         view_->setTextRenderer(&text_);
 
         auto releaseHook = [this] {  // a native or drawn modal loop starts
@@ -319,6 +333,14 @@ protected:
             return;
         }
         const auto now = std::chrono::steady_clock::now();
+        // The resize preview lasts while the mouse button is held. Check its real state on
+        // every idle: the release ends the drag and asks for the one full render at the final
+        // size, even if the host sends no further resize or paint events.
+        if (resizePreview_ && !primaryMouseButtonDown()) {
+            resizePreview_ = false;
+            hdValid_ = false;
+            repaint();
+        }
         if (now - lastTick_ < std::chrono::milliseconds(20)) return;
         int ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - lastTick_).count());
         lastTick_ = now;
@@ -328,17 +350,27 @@ protected:
             controller_->idle(ms > 200 ? 200 : ms);
         });
         grabKeyboardIfWanted();
-        repaintIfChanged();
+        if (!resizePreview_) repaintIfChanged();
     }
 
     void onDisplay() override {
         redraws_++;
+        const int W = static_cast<int>(getWidth()), H = static_cast<int>(getHeight());
+        if (resizePreview_) {
+            if (!primaryMouseButtonDown()) {
+                // Released: fall through to the full render at the final size.
+                resizePreview_ = false;
+                hdValid_ = false;
+            } else if (texture_ != 0) {
+                drawResizePreview(W, H);
+                return;
+            }
+        }
         {
             Engine lock(*this);
             view_->render(frame_);
             hdRenderer_.capture(*view_);
         }
-        const int W = static_cast<int>(getWidth()), H = static_cast<int>(getHeight());
         overlayShown_ = drawn_ && drawn_->hasOverlay();
         if (displayHd(W, H)) return;
         hdValid_ = false;
@@ -500,9 +532,26 @@ protected:
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
+    // While the user drags the window, keep the last frame and let the GPU stretch it. The
+    // editor and HD renderer run again once the mouse button is released (see onResize,
+    // uiIdle and onMouse). The texture filter is put back afterwards so the next real render
+    // keeps its sharp/scaled choice.
+    void drawResizePreview(int W, int H) {
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        drawTexture(W, H);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        const GLint filter = textureK_ > 1 ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
     // The window was resized (OPTIONS -> Zoom, or the host's handle): note the zoom.
     void onResize(const ResizeEvent& ev) override {
         UI::onResize(ev);
+        updateTextScale();
         // The host sizing the window it had settled on before the editor existed (VST3 in
         // REAPER forces its own rect in postInit): ask for ours right back. This runs before
         // the host shows the window, so the editor never appears at the wrong size.
@@ -515,6 +564,16 @@ protected:
         // this has to hold until the window is up. Taking any of them for the zoom would
         // shrink the editor and persist the wrong size at close.
         if (opening_ != Opening::open) return;
+        // A live resize sends a stream of events. While the button is still held, keep the
+        // last frame on screen instead of redrawing the editor at every intermediate size;
+        // releasing it (see uiIdle/onDisplay/onMouse) triggers one render at the final size.
+        // A resize with no button down (OPTIONS -> Zoom, host restore) renders normally.
+        if (primaryMouseButtonDown()) {
+            resizePreview_ = true;
+        } else {
+            resizePreview_ = false;
+            hdValid_ = false;
+        }
         const double base = EditorView::kWidth * getScaleFactor();
         const int z = std::max(sq8l::Settings::kMinZoom,
                                std::min(sq8l::Settings::kMaxZoom, static_cast<int>(ev.size.getWidth() * 100.0 / base + 0.5)));
@@ -532,6 +591,15 @@ protected:
         const MouseButton b = ev.button == kMouseButtonRight ? MouseButton::Right
                               : ev.button == kMouseButtonMiddle ? MouseButton::Middle
                                                                 : MouseButton::Left;
+        // A host that delivers the resize handle's release here can end the preview at once,
+        // without waiting for the next idle callback. The editor never saw the matching press
+        // (the host or window manager took it), so consume the release.
+        if (resizePreview_ && !ev.press && b == MouseButton::Left) {
+            resizePreview_ = false;
+            hdValid_ = false;
+            repaint();
+            return true;
+        }
         const uint32_t keys = keysOf(ev.mod);
         if (probeLevel() > 0)
             std::fprintf(stderr, "[sq8l-ui] mouse %s button %u at form %d,%d\n", ev.press ? "down" : "up", ev.button, x, y);
@@ -756,6 +824,10 @@ private:
             view_->render(probe_);
         }
         if (probe_.pixels() != frame_.pixels()) repaint();
+    }
+
+    void updateTextScale() {
+        text_.setBitmapEnabled(getWidth() == EditorView::kWidth && getHeight() == EditorView::kHeight);
     }
 
     // OPTIONS -> Zoom: resize the window (the host may adjust) and remember the choice.
@@ -1093,6 +1165,9 @@ private:
     uint lastTime_ = 0;
     int lastX_ = 0, lastY_ = 0;
     std::chrono::steady_clock::time_point lastTick_ = std::chrono::steady_clock::now();
+    // While the window is being dragged, reuse the last rendered texture until the primary
+    // mouse button is released; then redraw once at the final size.
+    bool resizePreview_ = false;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SQ8LUI)
 };

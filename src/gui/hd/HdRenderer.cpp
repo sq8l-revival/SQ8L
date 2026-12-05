@@ -12,6 +12,7 @@
 #include "HdDraw.h"
 #include "HdPanel.h"
 #include "Sprite.h"
+#include "VfdLedSvgData.h"
 
 namespace sq8l::gui {
 
@@ -27,15 +28,20 @@ constexpr Color kNoFrame = 0xFFFFFFFFu;  // (colours are 0x00RRGGBB)
 // glyphs). Which segments a frame lights is read from the frame itself: a segment is lit when
 // its probe pixels, which no other segment touches, are bright.
 struct Seg {
-    float x0, y0, x1, y1;
-    int px0, py0, px1, py1;  // probe pixels
+    int px0, py0, px1, py1;  // probe pixels into the original bitmap
     float level = 1.f;       // brightness when lit
+    bool drawable = true;    // false = keep bit/probe for compatibility, but don't draw
+    const VfdLedPoly* poly = nullptr;  // exact SVG shape (sprite coords)
 };
 
 struct SegmentFont {
     std::vector<Seg> segs;
     size_t ghosts = 0;  // the first `ghosts` segments also show unlit (dim)
     float radius = 0.6f;
+    float glowGain = 1.f;
+    float ghostBlur = 0.f;   // sprite-px sigma for unlit segments, 0 = sharp
+    float ghostAlpha = 1.f;  // opacity for unlit segments
+    float edgeDarken = 0.f;  // 0..1 darken edges toward center for lit segments
     std::vector<uint32_t> lit;  // per frame: bit i = segment i lit
     Color litColor = 0, ghostColor = 0, background = 0;
 };
@@ -86,52 +92,63 @@ SegmentFont analyse(std::vector<Seg> segs, size_t ghosts, float radius, const Sp
     return font;
 }
 
-// charGIF (11x18): 14 segments in italics (0.19 pixel per row), the underline (attributes 1
-// and 3, and the '.' glyph) and the decimal point (attributes 2 and 3).
+// charGIF (11x18): VFD segments from assets/ui/vfd-character-replace.svg, mapped to the
+// original 18-bit layout (a1,a2,b,c,d1,d2,e,f,g1,g2,h,i,j,k,l,m,underline,dp). The
+// replacement draws top/bottom as single bars, so a2/d2 keep their original probes/bits for
+// compatibility but are not drawn separately. Geometry comes from VfdLedSvgData.h (exact SVG).
 SegmentFont makeVfdFont(const Sprite& sprite) {
-    constexpr float L = 2.95f, C = 5.8f, R = 8.65f, T = 1.5f, M = 6.5f, B = 11.5f;
-    auto seg = [](float u0, float y0, float u1, float y1, int px0, int py0, int px1, int py1) {
-        return Seg{u0 + (M - y0) * 0.19f, y0, u1 + (M - y1) * 0.19f, y1, px0, py0, px1, py1};
+    auto S = [](int px0, int py0, int px1, int py1, const VfdLedPoly* poly, bool drawable = true) {
+        return Seg{px0, py0, px1, py1, 1.f, drawable, poly};
     };
+    const auto& P = kVfdReplaceSegs;  // g193 order: 0 dp,1 g1,2 g2,3 d1/d2,4 e,5 f,6 c,7 b,8 a1/a2,9 l,10 i,11 j,12 k,13 h,14 m,15 underline
     std::vector<Seg> s = {
-        seg(L + 0.65f, T, C - 0.2f, T, 5, 1, 5, 1),               // a1
-        seg(C + 0.2f, T, R - 0.65f, T, 8, 1, 8, 1),               // a2
-        seg(R, T + 1, R, M - 1, 9, 3, 9, 4),                      // b
-        seg(R, M + 1, R, B - 1, 8, 8, 8, 9),                      // c
-        seg(L + 0.65f, B, C - 0.2f, B, 4, 11, 4, 11),             // d1
-        seg(C + 0.2f, B, R - 0.65f, B, 6, 11, 6, 11),             // d2
-        seg(L, M + 1, L, B - 1, 2, 8, 2, 9),                      // e
-        seg(L, T + 1, L, M - 1, 3, 3, 3, 4),                      // f
-        seg(L + 0.65f, M, C - 0.7f, M, 4, 6, 4, 6),               // g1
-        seg(C + 0.7f, M, R - 0.65f, M, 7, 6, 7, 6),               // g2
-        seg(L + 0.9f, T + 1.1f, C - 0.9f, M - 1.1f, 4, 3, 4, 4),  // h
-        seg(C, T + 1.1f, C, M - 1.1f, 5, 4, 5, 5),                // i
-        seg(R - 0.9f, T + 1.1f, C + 0.9f, M - 1.1f, 7, 3, 7, 4),  // j
-        seg(C - 0.9f, M + 1.1f, L + 0.9f, B - 1.1f, 3, 9, 4, 8),  // k
-        seg(C, M + 1.1f, C, B - 1.1f, 5, 7, 5, 8),                // l
-        seg(C + 0.9f, M + 1.1f, R - 0.9f, B - 1.1f, 6, 8, 6, 9),  // m
-        Seg{1.5f, 14.5f, 7.5f, 14.5f, 2, 14, 6, 14},              // underline
-        Seg{9.5f, 11.5f, 9.5f, 11.5f, 9, 11, 9, 11},              // Decimal point
+        S(5, 1, 5, 1, &P[8], true),   // 0 a1 (top, merged a1+a2)
+        S(8, 1, 8, 1, &P[8], false),  // 1 a2 (probe only)
+        S(9, 3, 9, 4, &P[7], true),   // 2 b
+        S(8, 8, 8, 9, &P[6], true),   // 3 c
+        S(4, 11, 4, 11, &P[3], true), // 4 d1 (bottom, merged d1+d2)
+        S(6, 11, 6, 11, &P[3], false),// 5 d2 (probe only)
+        S(2, 8, 2, 9, &P[4], true),   // 6 e
+        S(3, 3, 3, 4, &P[5], true),   // 7 f
+        S(4, 6, 4, 6, &P[1], true),   // 8 g1
+        S(7, 6, 7, 6, &P[2], true),   // 9 g2
+        S(4, 3, 4, 4, &P[13], true),  // 10 h
+        S(5, 4, 5, 5, &P[10], true),  // 11 i
+        S(7, 3, 7, 4, &P[11], true),  // 12 j
+        S(3, 9, 4, 8, &P[12], true),  // 13 k
+        S(5, 7, 5, 8, &P[9], true),   // 14 l
+        S(6, 8, 6, 9, &P[14], true),  // 15 m
+        S(2, 14, 6, 14, &P[15], true),// 16 underline
+        S(9, 11, 9, 11, &P[0], true), // 17 Decimal point
     };
-    return analyse(std::move(s), 17, 0.6f, sprite, 1, 145);
+    SegmentFont font = analyse(std::move(s), 17, 0.38f, sprite, 1, 145);
+    font.glowGain = 0.65f;  // brighter green glow
+    font.ghostColor = mix(font.ghostColor, font.litColor, 0.08f);
+    font.ghostBlur = 0.f;    // same size as lit
+    font.ghostAlpha = 0.6f;  // 60% opacity on black background
+    font.edgeDarken = 0.55f;  // brighter center, darker edges
+    return font;
 }
 
-// numCharGIF (18x23): 7 segments in italics (0.134 pixel per row).
+// numCharGIF (18x23): 7 segments from assets/ui/led-digit-replace.svg, bit order a,b,c,d,e,f,g.
+// Geometry comes from VfdLedSvgData.h (exact SVG, g62 order: 0 a,1 f,2 g,3 b,4 d,5 c,6 e).
 SegmentFont makeLedFont(const Sprite& sprite) {
-    constexpr float L = 4.93f, R = 12.9f, X0 = 6.5f, X1 = 11.5f, T = 3.96f, M = 11.08f, B = 18.95f;
-    auto seg = [](float u0, float y0, float u1, float y1, int px0, int py0, int px1, int py1) {
-        return Seg{u0 + (11.5f - y0) * 0.134f, y0, u1 + (11.5f - y1) * 0.134f, y1, px0, py0, px1, py1};
+    auto S = [](int px0, int py0, int px1, int py1, const VfdLedPoly* poly) {
+        return Seg{px0, py0, px1, py1, 1.f, true, poly};
     };
+    const auto& P = kLedReplaceSegs;
     std::vector<Seg> s = {
-        seg(X0, T, X1, T, 9, 3, 9, 3),                // a
-        seg(R, 5.45f, R, 9.55f, 13, 6, 13, 7),        // b
-        seg(R, 12.9f, R, 17.5f, 12, 14, 12, 15),      // c
-        seg(X0, B, X1, B, 8, 18, 8, 18),              // d
-        seg(L, 12.9f, L, 17.5f, 4, 14, 4, 15),        // e
-        seg(L, 5.45f, L, 9.55f, 5, 6, 5, 7),          // f
-        seg(X0, M, X1, M, 8, 11, 8, 11),              // g
+        S(9, 3, 9, 3, &P[0]),     // 0 a
+        S(13, 6, 13, 7, &P[3]),   // 1 b
+        S(12, 14, 12, 15, &P[5]), // 2 c
+        S(8, 18, 8, 18, &P[4]),   // 3 d
+        S(4, 14, 4, 15, &P[6]),   // 4 e
+        S(5, 6, 5, 7, &P[1]),     // 5 f
+        S(8, 11, 8, 11, &P[2]),   // 6 g
     };
-    return analyse(std::move(s), 7, 1.0f, sprite, 0, 150);
+    SegmentFont font = analyse(std::move(s), 7, 0.95f, sprite, 0, 150);
+    font.glowGain = 0.55f;  // as in 20261201-005229-live
+    return font;
 }
 
 const SegmentFont& vfdFont(const Sprite& sprite) {
@@ -143,22 +160,266 @@ const SegmentFont& ledDigitFont(const Sprite& sprite) {
     return font;
 }
 
-// One character: unlit segments, then the lit ones with a glow. (ox, oy) = cell origin in
-// window pixels, S = window pixels per sprite pixel.
+static bool polyInside(const std::pair<float, float>* p, int n, float px, float py) {
+    bool in = false;
+    for (int i = 0, j = n - 1; i < n; j = i++) {
+        const float xi = p[i].first, yi = p[i].second;
+        const float xj = p[j].first, yj = p[j].second;
+        if ((yi > py) != (yj > py) && px < xi + (py - yi) * (xj - xi) / (yj - yi)) in = !in;
+    }
+    return in;
+}
+
+static void blurMask(std::vector<float>& buf, int w, int h, float sigma) {
+    if (sigma <= 0.5f || w <= 0 || h <= 0) return;
+    const int r = std::max(1, int(std::ceil(sigma * 3.f)));
+    std::vector<float> kernel(size_t(r * 2 + 1));
+    float sum = 0;
+    for (int i = -r; i <= r; i++) {
+        const float v = std::exp(-0.5f * float(i * i) / (sigma * sigma));
+        kernel[size_t(i + r)] = v;
+        sum += v;
+    }
+    for (float& v : kernel) v /= sum;
+    std::vector<float> tmp(size_t(w * h));
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            float acc = 0;
+            for (int k = -r; k <= r; k++) {
+                const int xx = std::clamp(x + k, 0, w - 1);
+                acc += buf[size_t(y * w + xx)] * kernel[size_t(k + r)];
+            }
+            tmp[size_t(y * w + x)] = acc;
+        }
+    }
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            float acc = 0;
+            for (int k = -r; k <= r; k++) {
+                const int yy = std::clamp(y + k, 0, h - 1);
+                acc += tmp[size_t(yy * w + x)] * kernel[size_t(k + r)];
+            }
+            buf[size_t(y * w + x)] = acc;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- segment sprites
+// Every segment shape is rasterised once per scale (and one of four subpixel phases) into
+// its unlit ghost, lit glow and lit core layers. A glyph is then only a handful of alpha
+// blits, so a cell costs the same whether it is drawn once or many times; the soft layers
+// are pre-baked, and the multi-pass segment is never rasterised per cell.
+struct SegLayer {
+    int x = 0, y = 0, w = 0, h = 0;  // relative to the cell's integer origin
+    std::vector<Color> color;
+    std::vector<float> alpha;
+    bool empty() const { return w <= 0 || h <= 0 || alpha.empty(); }
+};
+
+struct SegSprite {
+    SegLayer ghost, glow, core;
+    bool built = false;
+};
+
+struct SegmentSprites {
+    const SegmentFont* font = nullptr;
+    std::array<std::array<std::vector<SegSprite>, 4>, 4> phase;  // [phaseY][phaseX]
+};
+
+struct SegmentSpriteCache {
+    float scale = -1.f;
+    std::vector<SegmentSprites> fonts;
+};
+
+SegmentSpriteCache& segmentSpriteCache() {
+    static SegmentSpriteCache cache;
+    return cache;
+}
+
+SegmentSprites& spritesFor(const SegmentFont& font, float S) {
+    SegmentSpriteCache& cache = segmentSpriteCache();
+    if (cache.scale != S) {  // only the current zoom is kept (as requested)
+        cache.scale = S;
+        cache.fonts.clear();
+    }
+    for (SegmentSprites& f : cache.fonts)
+        if (f.font == &font) return f;
+    cache.fonts.emplace_back();
+    cache.fonts.back().font = &font;
+    return cache.fonts.back();
+}
+
+Color segColour(const SegmentFont& font, const Seg& s) {
+    return s.level < 1 ? mix(font.background, font.litColor, s.level) : font.litColor;
+}
+
+SegLayer layerForBox(const Rect& box) {
+    SegLayer l;
+    l.x = box.left;
+    l.y = box.top;
+    l.w = box.width();
+    l.h = box.height();
+    if (l.w > 0 && l.h > 0) {
+        l.color.resize(size_t(l.w) * size_t(l.h));
+        l.alpha.assign(size_t(l.w) * size_t(l.h), 0.f);
+    }
+    return l;
+}
+
+// `phaseX`/`phaseY` are the fractional part of the cell origin (0, .25, .5, .75). The
+// layer's x/y are relative to floor(cell origin), so every cell with the same phase can
+// reuse it.
+void buildSegmentSprite(SegSprite& sprite, const SegmentFont& font, const Seg& seg, float S, float phaseX,
+                        float phaseY, bool withGhost) {
+    sprite = {};
+    sprite.built = true;
+    if (!seg.poly || seg.poly->n < 3) return;
+
+    const VfdLedPoly& poly = *seg.poly;
+    std::vector<std::pair<float, float>> pts(size_t(poly.n));
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < poly.n; i++) {
+        const float x = phaseX + poly.pts[i].first * S;
+        const float y = phaseY + poly.pts[i].second * S;
+        pts[size_t(i)] = {x, y};
+        x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+    }
+
+    const float sigmaLit = std::max(1.f, 1.1f * S);
+    const float sigmaGhost = font.ghostBlur > 0.f ? std::max(0.5f, font.ghostBlur * S) : 0.f;
+    const float sigmaEdge = font.edgeDarken > 0.f ? std::max(0.6f, 0.55f * S) : 0.f;
+    const float maxSigma = std::max({sigmaLit, sigmaGhost, sigmaEdge});
+    const int pad = int(std::ceil(maxSigma * 3.f)) + 2;
+    const Rect box{int(std::floor(x0)) - pad, int(std::floor(y0)) - pad, int(std::ceil(x1)) + pad + 1,
+                   int(std::ceil(y1)) + pad + 1};
+    const int bw = box.width(), bh = box.height();
+    if (bw <= 0 || bh <= 0) return;
+
+    // The expensive part: the shape's coverage, once per segment/phase.
+    std::vector<float> mask(size_t(bw * bh), 0.f);
+    const Rect core{std::max(box.left, int(std::floor(x0)) - 1), std::max(box.top, int(std::floor(y0)) - 1),
+                    std::min(box.right, int(std::ceil(x1)) + 2),
+                    std::min(box.bottom, int(std::ceil(y1)) + 2)};
+    for (int Y = core.top; Y < core.bottom; Y++) {
+        for (int X = core.left; X < core.right; X++) {
+            int cov = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                    cov += polyInside(pts.data(), int(pts.size()), X + (sx + 0.5f) * 0.25f,
+                                      Y + (sy + 0.5f) * 0.25f);
+            if (cov) mask[size_t((Y - box.top) * bw + (X - box.left))] = cov * (1.f / 16.f);
+        }
+    }
+
+    std::vector<float> inner;
+    if (font.edgeDarken > 0.f) {
+        inner = mask;
+        blurMask(inner, bw, bh, sigmaEdge);
+    }
+
+    const Color litColour = segColour(font, seg);
+    if (withGhost) {
+        std::vector<float> ghost = mask;
+        if (sigmaGhost > 0.f) blurMask(ghost, bw, bh, sigmaGhost);
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < ghost.size(); i++) {
+            const float a = ghost[i] * font.ghostAlpha;
+            if (a <= 0.001f) continue;
+            Color cc = font.ghostColor;
+            if (font.edgeDarken > 0.f) {
+                const float t = clampf(inner[i] * 2.2f, 0.f, 1.f);
+                cc = mix(rgb(0, 0, 0), font.ghostColor, 1.f - font.edgeDarken * (1.f - t));
+            }
+            l.color[i] = cc;
+            l.alpha[i] = a;
+        }
+        sprite.ghost = std::move(l);
+    }
+
+    {
+        std::vector<float> glow = mask;
+        blurMask(glow, bw, bh, sigmaLit);
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < glow.size(); i++) {
+            const float a = clampf(glow[i] * 2.2f * font.glowGain, 0.f, 1.f);
+            if (a <= 0.001f) continue;
+            l.color[i] = litColour;
+            l.alpha[i] = a;
+        }
+        sprite.glow = std::move(l);
+    }
+
+    {
+        SegLayer l = layerForBox(box);
+        for (size_t i = 0; i < mask.size(); i++) {
+            const float a = mask[i];
+            if (a <= 0.001f) continue;
+            Color cc = litColour;
+            if (font.edgeDarken > 0.f) {
+                const float t = clampf(inner[i] * 2.2f, 0.f, 1.f);
+                cc = mix(rgb(0, 0, 0), litColour, 1.f - font.edgeDarken * (1.f - t));
+            }
+            l.color[i] = cc;
+            l.alpha[i] = a;
+        }
+        sprite.core = std::move(l);
+    }
+}
+
+void blitLayer(Hd& hd, const SegLayer& layer, int ox, int oy) {
+    if (layer.empty()) return;
+    const int x0 = ox + layer.x, y0 = oy + layer.y;
+    const Rect r = Rect{x0, y0, x0 + layer.w, y0 + layer.h}.intersect(hd.clip);
+    if (r.empty()) return;
+    for (int y = r.top; y < r.bottom; y++) {
+        Color* dst = hd.b.row(y);
+        const size_t srcRow = size_t((y - y0) * layer.w + (r.left - x0));
+        for (int x = r.left; x < r.right; x++) {
+            const size_t i = srcRow + size_t(x - r.left);
+            const float a = layer.alpha[i];
+            if (a <= 0.001f) continue;
+            const Color c = layer.color[i];
+            dst[x] = a >= 1.f ? c : mix(dst[x], c, a);
+        }
+    }
+}
+
+// One character: unlit segments, then lit glows, then lit cores. Each segment's layers
+// are rasterised once per scale and reused for every cell and every redraw.
 void drawGlyph(Hd& hd, const SegmentFont& font, int frame, float ox, float oy, float S) {
     const uint32_t lit = frame >= 0 && frame < int(font.lit.size()) ? font.lit[size_t(frame)] : 0;
-    auto seg = [&](const Seg& s, float r, float soft, Color c, float a) {
-        hd.capsule(ox + s.x0 * S, oy + s.y0 * S, ox + s.x1 * S, oy + s.y1 * S, r * S, soft, c, a);
+
+    const float qx = std::round(ox * 4.f) * 0.25f;
+    const float qy = std::round(oy * 4.f) * 0.25f;
+    const int ix = int(std::floor(qx)), iy = int(std::floor(qy));
+    const int phaseX = int(std::lround((qx - float(ix)) * 4.f)) & 3;
+    const int phaseY = int(std::lround((qy - float(iy)) * 4.f)) & 3;
+
+    SegmentSprites& sprites = spritesFor(font, S);
+    auto& phase = sprites.phase[size_t(phaseY)][size_t(phaseX)];
+    if (phase.size() != font.segs.size()) phase.resize(font.segs.size());
+    auto layerOf = [&](size_t i) -> SegSprite& {
+        SegSprite& sp = phase[i];
+        if (!sp.built)
+            buildSegmentSprite(sp, font, font.segs[i], S, float(phaseX) * 0.25f, float(phaseY) * 0.25f,
+                               i < font.ghosts);
+        return sp;
     };
-    for (size_t i = 0; i < font.ghosts; i++)
-        if (!(lit & (1u << i))) seg(font.segs[i], font.radius, 1.f, font.ghostColor, 1.f);
-    auto colour = [&](const Seg& s) {
-        return s.level < 1 ? mix(font.background, font.litColor, s.level) : font.litColor;
-    };
-    for (size_t i = 0; i < font.segs.size(); i++)
-        if (lit & (1u << i)) seg(font.segs[i], font.radius * 1.9f, 2.2f * S, colour(font.segs[i]), 0.28f);
-    for (size_t i = 0; i < font.segs.size(); i++)
-        if (lit & (1u << i)) seg(font.segs[i], font.radius, 1.f, colour(font.segs[i]), 1.f);
+
+    for (size_t i = 0; i < font.ghosts; i++) {
+        const Seg& s = font.segs[i];
+        if (s.drawable && s.poly && !(lit & (1u << i))) blitLayer(hd, layerOf(i).ghost, ix, iy);
+    }
+    for (size_t i = 0; i < font.segs.size(); i++) {
+        const Seg& s = font.segs[i];
+        if (!s.drawable || !s.poly || !(lit & (1u << i))) continue;
+        blitLayer(hd, layerOf(i).glow, ix, iy);
+    }
+    for (size_t i = 0; i < font.segs.size(); i++) {
+        const Seg& s = font.segs[i];
+        if (!s.drawable || !s.poly || !(lit & (1u << i))) continue;
+        blitLayer(hd, layerOf(i).core, ix, iy);
+    }
 }
 
 // ---------------------------------------------------------------- LEDs, buttons, knobs
@@ -191,19 +452,37 @@ Color bilinear(const std::vector<std::array<float, 3>>& img, int w, int h, float
                clampi(int(std::lround(v[2])), 0, 255));
 }
 
-// LED (LedGIF 14x14): a dark bezel lit from the lower right around a red lens.
+// Indicator LED in form coordinates, evaluated at the output pixel centers.
 void drawLed(Hd& hd, bool on, float ox, float oy, float S) {
-    const float cx = ox + 6.6f * S, cy = oy + 6.7f * S;
-    hd.disc(cx, cy, 5.7f * S, 1.f, [](float nx, float ny) {
-        return mix(rgb(14, 3, 7), rgb(126, 84, 112), clampf((nx + ny) * 0.8f - 0.3f, 0.f, 1.f));
+    const auto smooth = [](float t) {
+        t = clampf(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    const auto disc = [&](float x, float y, float radius, float feather) {
+        return smooth(0.5f + (radius - std::hypot(x, y)) / feather);
+    };
+    const float edge = 1.f / S;
+
+    hd.rect(ox, oy, ox + 14.f * S, oy + 14.f * S, [&](int px, int py) {
+        const float x = (px + 0.5f - ox) / S, y = (py + 0.5f - oy) / S;
+        const float dx = x - 6.76f, dy = y - 6.84f;
+        const float bezel = disc(dx, dy, 5.75f, edge);
+        const float rimLight = smooth(0.383f + 0.066f * dx + 0.064f * dy);
+        const float recess = disc(x - 6.60f, y - 6.60f, 4.49f, edge);
+        const Color rim = mix(rgb(6, 4, 7), rgb(115, 107, 141), rimLight);
+        Color housing = mix(rim, rgb(9, 0, 0), recess);
+        // The lit lens casts red into the recess and across the rim.
+        if (on) housing = rgb(ch(housing, 16) + 30, ch(housing, 8), ch(housing, 0));
+        const Color base = mix(hd.b.pixel(px, py), housing, bezel);
+
+        const float lens = disc(x - 6.63f, y - 6.57f, 4.05f, edge);
+        const float brightness = smooth(1.18f - std::hypot(x - 6.70f, y - 6.55f) / 4.f);
+        Color glass = on ? mix(rgb(97, 0, 12), rgb(255, 0, 24), brightness)
+                         : mix(rgb(39, 0, 7), rgb(93, 0, 17), brightness);
+        const float reflection = disc(x - 5.58f, y - 5.45f, 0.62f, edge);
+        glass = mix(glass, on ? rgb(255, 123, 146) : rgb(200, 123, 138), reflection);
+        return mix(base, glass, lens);
     });
-    hd.disc(cx, cy, 4.3f * S, 1.f, [on](float nx, float ny) {
-        const float d = std::hypot(nx, ny);
-        return on ? mix(rgb(255, 3, 44), rgb(128, 0, 16), clampf((d - 0.55f) / 0.45f, 0.f, 1.f))
-                  : mix(rgb(84, 0, 15), rgb(40, 0, 6), clampf((d - 0.3f) / 0.7f, 0.f, 1.f));
-    });
-    hd.disc(cx - 1.5f * S, cy - 1.5f * S, 0.9f * S, 0.9f * S,  // the reflection
-            [on](float, float) { return on ? rgb(255, 196, 206) : rgb(196, 112, 128); }, on ? 0.55f : 0.75f);
 }
 
 // GraphButton's hover frame: 1 form pixel around the control (the page arrows).
@@ -246,6 +525,8 @@ struct ButtonModel {
 };
 
 constexpr float kButtonGrain = 0.5f;
+// The blur reaches two form pixels. Keep one neutral pixel for linear sampling.
+constexpr int kButtonShadowPad = 3;
 
 int luma(Color c) { return (ch(c, 16) * 3 + ch(c, 8) * 6 + ch(c, 0)) / 10; }
 bool isWhite(Color c) { return ch(c, 16) > 225 && ch(c, 8) > 225 && ch(c, 0) > 225; }
@@ -362,13 +643,23 @@ ButtonModel modelButton(const ImageView& f) {
     // the shadow around the button, as a darkening of what is under it (inside the border:
     // as dark as next to it, so that smooth sampling does not lighten the edge)
     const Color bg = f.at(0, 0);
-    m.shade.assign(size_t(f.width * f.height), {1.f, 1.f, 1.f});
+    const int shadeWidth = f.width + 2 * kButtonShadowPad;
+    const int shadeHeight = f.height + 2 * kButtonShadowPad;
+    m.shade.assign(size_t(shadeWidth * shadeHeight), {1.f, 1.f, 1.f});
     for (int y = 0; y < f.height; y++)
         for (int x = 0; x < f.width; x++) {
             const bool inside = x >= x0 && x <= x1 && y >= y0 && y <= y1;
             const Color c = inside ? f.at(clampi(x, 0, f.width - 1), y1 + 1 < f.height ? y1 + 1 : y1) : f.at(x, y);
-            m.shade[size_t(y * f.width + x)] = ratioOf(c, bg);
+            m.shade[size_t((y + kButtonShadowPad) * shadeWidth + x + kButtonShadowPad)] = ratioOf(c, bg);
         }
+    // Soften the shadow in the cached 1x mask, keeping the bevel and face crisp.
+    constexpr float shadowSigma = 0.65f;
+    std::vector<float> channel(m.shade.size());
+    for (size_t c = 0; c < 3; c++) {
+        for (size_t i = 0; i < channel.size(); i++) channel[i] = m.shade[i][c];
+        blurMask(channel, shadeWidth, shadeHeight, shadowSigma);
+        for (size_t i = 0; i < channel.size(); i++) m.shade[i][c] = channel[i];
+    }
     m.ok = true;
     return m;
 }
@@ -382,39 +673,21 @@ const ButtonModel& buttonModel(const ImageView& f) {
     return it->second;
 }
 
-// Sharp sampling of a profile at p (its pixels): the two entries to mix (i0, i1) and the
-// weight of i1. 1-pixel features stay crisp at any scale.
-float sharpAt(float p, float S, int n, int& i0, int& i1) {
-    const int i = int(std::floor(p));
-    i0 = clampi(i, 0, n - 1), i1 = clampi(i + 1, 0, n - 1);
-    return clampf((p - i - 0.5f) * S + 0.5f, 0.f, 1.f);
-}
-
-// Sampled sharply in both directions: a pixel stays flat, the step to the next takes one of the
-// window's.
-std::array<float, 3> sampleSharp(const std::vector<std::array<float, 3>>& img, int w, int h, float x, float y,
-                                 float S) {
-    int x0, x1, y0, y1;
-    const float tx = sharpAt(x - 0.5f, S, w, x0, x1), ty = sharpAt(y - 0.5f, S, h, y0, y1);
-    auto at = [&](int xx, int yy) { return img[size_t(yy) * size_t(w) + size_t(xx)]; };
-    const auto &a = at(x0, y0), &b = at(x1, y0), &c = at(x0, y1), &d = at(x1, y1);
-    std::array<float, 3> v{};
-    for (size_t i = 0; i < 3; i++) v[i] = (a[i] * (1 - tx) + b[i] * tx) * (1 - ty) + (c[i] * (1 - tx) + d[i] * tx) * ty;
-    return v;
-}
-
 void drawButton(Hd& hd, const ImageView& f, float ox, float oy, float S, Color hoverFrame) {
     const ButtonModel& m = buttonModel(f);
     if (m.ok) {
         // the shadow, then the border and the body over it
-        const Rect area = Rect{int(std::lround(ox)), int(std::lround(oy)), int(std::lround(ox + f.width * S)),
-                               int(std::lround(oy + f.height * S))}
+        const int shadeWidth = f.width + 2 * kButtonShadowPad;
+        const int shadeHeight = f.height + 2 * kButtonShadowPad;
+        const float shadowX = ox - kButtonShadowPad * S, shadowY = oy - kButtonShadowPad * S;
+        const Rect area = Rect{int(std::floor(shadowX)), int(std::floor(shadowY)),
+                               int(std::ceil(shadowX + shadeWidth * S)), int(std::ceil(shadowY + shadeHeight * S))}
                               .intersect(hd.clip);
         for (int Y = area.top; Y < area.bottom; Y++) {
             Color* out = hd.b.row(Y);
             for (int X = area.left; X < area.right; X++)
-                out[X] = times(out[X],
-                               sampleSharp(m.shade, f.width, f.height, (X + 0.5f - ox) / S, (Y + 0.5f - oy) / S, S));
+                out[X] = times(out[X], sample(m.shade, shadeWidth, shadeHeight,
+                                             (X + 0.5f - shadowX) / S, (Y + 0.5f - shadowY) / S));
         }
         // On whole window pixels, leaving only the round corners anti-aliased.
         const float X0 = float(std::lround(ox + m.x0 * S)), Y0 = float(std::lround(oy + m.y0 * S));
@@ -486,14 +759,60 @@ void drawScrollArrow(Hd& hd, const ImageView& f, float ox, float oy, float S, Co
         int top = 0, bottom = 0;
         for (int x = x0; x <= x1; x++) top += ch(f.at(x, y0), 8) * 3 > peak, bottom += ch(f.at(x, y1), 8) * 3 > peak;
         const float X0 = ox + x0 * S, X1 = ox + (x1 + 1) * S, Y0 = oy + y0 * S, Y1 = oy + (y1 + 1) * S;
-        if (peak > 128) {  // lit: a glow first
-            const float g = 1.2f * S;
-            const Color glow = mix(bg, colour, 0.25f);
-            if (bottom > top) hd.triangle((X0 + X1) / 2, Y0 - g, X1 + g, Y1 + g, X0 - g, Y1 + g, glow);
-            else hd.triangle(X0 - g, Y0 - g, X1 + g, Y0 - g, (X0 + X1) / 2, Y1 + g, glow);
+        std::pair<float, float> triPts[3];
+        if (bottom > top) {
+            triPts[0] = {(X0 + X1) / 2, Y0}; triPts[1] = {X1, Y1}; triPts[2] = {X0, Y1};
+        } else {
+            triPts[0] = {X0, Y0}; triPts[1] = {X1, Y0}; triPts[2] = {(X0 + X1) / 2, Y1};
         }
-        if (bottom > top) hd.triangle((X0 + X1) / 2, Y0, X1, Y1, X0, Y1, colour);
-        else hd.triangle(X0, Y0, X1, Y0, (X0 + X1) / 2, Y1, colour);
+        if (peak > 128) {  // lit: center "LED bulb" - full green at center, fade to black before corners
+            float ccx = (triPts[0].first + triPts[1].first + triPts[2].first) / 3.f;
+            float ccy = (triPts[0].second + triPts[1].second + triPts[2].second) / 3.f;
+            float maxR = 1.f;
+            for (const auto& p : triPts) maxR = std::max(maxR, std::hypot(p.first - ccx, p.second - ccy));
+            const float pad = 2.5f * S;
+            Rect box{int(std::floor(std::min({triPts[0].first, triPts[1].first, triPts[2].first})) - pad),
+                     int(std::floor(std::min({triPts[0].second, triPts[1].second, triPts[2].second})) - pad),
+                     int(std::ceil(std::max({triPts[0].first, triPts[1].first, triPts[2].first})) + pad + 1),
+                     int(std::ceil(std::max({triPts[0].second, triPts[1].second, triPts[2].second})) + pad + 1)};
+            box = box.intersect(hd.clip);
+            if (!box.empty()) {
+                const int bw = box.width(), bh = box.height();
+                std::vector<float> mask(size_t(bw * bh), 0.f);
+                for (int Y = box.top; Y < box.bottom; Y++) {
+                    for (int X = box.left; X < box.right; X++) {
+                        int cov = 0;
+                        for (int sy = 0; sy < 4; sy++)
+                            for (int sx = 0; sx < 4; sx++)
+                                cov += polyInside(triPts, 3, X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f);
+                        if (cov) mask[size_t((Y - box.top) * bw + (X - box.left))] = cov * (1.f / 16.f);
+                    }
+                }
+                std::vector<float> glow = mask;
+                blurMask(glow, bw, bh, std::max(1.f, 1.1f * S));  // the displays' blurred glow
+                constexpr float glowGain = 0.65f;                  // as in the VFD font
+                for (int Y = box.top; Y < box.bottom; Y++) {
+                    for (int X = box.left; X < box.right; X++) {
+                        const size_t idx = size_t((Y - box.top) * bw + (X - box.left));
+                        const float a = mask[idx];
+                        const float gr = glow[idx];
+                        const float ga = gr > 0.001f ? clampf(gr * 2.2f * glowGain, 0.f, 1.f) : 0.f;
+                        const float d = std::hypot(X + 0.5f - ccx, Y + 0.5f - ccy);
+                        const float cf = clampf(1.f - d / (maxR * 0.72f), 0.f, 1.f); // 100%, fade before corners
+                        // The flat triangle: the blurred glow, then the full-colour core.
+                        const Color flat = mix(mix(bg, colour, ga), colour, a);
+                        // The radial triangle: the same glow, then the darkened core.
+                        const Color cur = mix(mix(bg, colour, ga * cf), cf > 0.001f ? mix(rgb(0, 0, 0), colour, cf) : bg,
+                                              cf > 0.001f ? a : 0.f);
+                        // 75% the flat triangle, 25% the radial one.
+                        hd.blend(X, Y, mix(flat, cur, 0.25f), 1.f);
+                    }
+                }
+            }
+        } else {
+            hd.triangle(triPts[0].first, triPts[0].second, triPts[1].first, triPts[1].second,
+                        triPts[2].first, triPts[2].second, colour, 1.f, 1.f);
+        }
     }
     drawHoverFrame(hd, ox, oy, f.width, f.height, S, hoverFrame);
 }
@@ -526,6 +845,34 @@ KnobModel makeKnobModel(const Sprite& sprite) {
                 std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end());
                 m.body[size_t(y * m.w + x)][c] = float(v[v.size() / 2]);
             }
+    // The pointer's rounded root covers the centre in every frame, so the median there is
+    // the pointer's bright hub rather than the knob. Fill that small disc from the body
+    // just outside it; the shading changes little over a pixel or two.
+    {
+        constexpr float kHub = 1.8f, kFrom = 2.6f;
+        std::array<float, 3> fill{};
+        int samples = 0;
+        for (int y = 0; y < m.h; y++)
+            for (int x = 0; x < m.w; x++) {
+                const float r = std::hypot(x + 0.5f - KnobModel::kCx, y + 0.5f - KnobModel::kCy);
+                if (r < kFrom - 0.25f || r > kFrom + 0.25f) continue;
+                const auto& p = m.body[size_t(y * m.w + x)];
+                fill[0] += p[0], fill[1] += p[1], fill[2] += p[2], samples++;
+            }
+        if (samples) {
+            for (float& c : fill) c /= float(samples);
+            for (int y = 0; y < m.h; y++)
+                for (int x = 0; x < m.w; x++) {
+                    const float dx = x + 0.5f - KnobModel::kCx, dy = y + 0.5f - KnobModel::kCy;
+                    const float r = std::hypot(dx, dy);
+                    if (r >= kHub) continue;
+                    m.body[size_t(y * m.w + x)] =
+                        r > 0.05f ? sample(m.body, m.w, m.h, KnobModel::kCx + dx / r * kFrom,
+                                           KnobModel::kCy + dy / r * kFrom)
+                                  : fill;
+                }
+        }
+    }
     const Color bg = sprite.frame(0).at(0, 0);
     auto lumaOf = [](const std::array<float, 3>& p) { return (p[0] * 3 + p[1] * 6 + p[2]) / 10; };
     const float bgLuma = float(luma(bg));
@@ -544,6 +891,19 @@ KnobModel makeKnobModel(const Sprite& sprite) {
     for (auto& q : m.around)
         q = {q[0] / std::max(1.f, float(ch(bg, 16))), q[1] / std::max(1.f, float(ch(bg, 8))),
              q[2] / std::max(1.f, float(ch(bg, 0)))};
+    // Replace the old circular rim with the shadow just outside it. Bake this
+    // into the shared 1x image so the rotating grooves expose only the shadow.
+    constexpr float shadowEdge = KnobModel::kBody + 1.5f;
+    const auto originalShadow = m.around;
+    for (int y = 0; y < m.h; y++)
+        for (int x = 0; x < m.w; x++) {
+            const float dx = x + 0.5f - KnobModel::kCx, dy = y + 0.5f - KnobModel::kCy;
+            const float r = std::hypot(dx, dy);
+            if (r <= 0.f || r >= shadowEdge) continue;
+            const float k = shadowEdge / r;
+            m.around[size_t(y * m.w + x)] =
+                sample(originalShadow, m.w, m.h, KnobModel::kCx + dx * k, KnobModel::kCy + dy * k);
+        }
     m.angle.assign(size_t(sprite.count()), 0.f);
     long p[3] = {}, pn = 0;
     for (int f = 0; f < sprite.count(); f++) {
@@ -578,12 +938,23 @@ void drawKnob(Hd& hd, const KnobModel& m, int frame, float ox, float oy, float S
         Rect{int(std::lround(ox)), int(std::lround(oy)), int(std::lround(ox + m.w * S)), int(std::lround(oy + m.h * S))}
             .intersect(hd.clip);
     const float R = KnobModel::kBody, inner = R - 1.2f;
+    const float pointerAngle = frame >= 0 && frame < int(m.angle.size()) ? m.angle[size_t(frame)] : 0.f;
+    constexpr float grooveDepth = 0.5f;  // form pixels
+    constexpr float ridgeStep = 2.f * kPi / 10.f;
     for (int Y = area.top; Y < area.bottom; Y++) {
         Color* out = hd.b.row(Y);
         for (int X = area.left; X < area.right; X++) {
             const float sx = (X + 0.5f - ox) / S, sy = (Y + 0.5f - oy) / S;
             const float dx = sx - KnobModel::kCx, dy = sy - KnobModel::kCy, r = std::hypot(dx, dy);
-            const float a = clampf((R - r) * S + 0.5f, 0.f, 1.f);  // body coverage
+            float radius = R;
+            if (r >= R - grooveDepth - 0.5f / S && r <= R + 0.5f / S) {
+                // The broad crest is centered under the pointer, with rounded shoulders
+                // between it and the groove. Illumination stays fixed as the knob turns.
+                const float offset = std::fabs(std::remainder(std::atan2(dx, -dy) - pointerAngle, ridgeStep));
+                const float crest = clampf((0.44f - offset / ridgeStep) / 0.24f, 0.f, 1.f);
+                radius -= grooveDepth * (1.f - crest * crest * (3.f - 2.f * crest));
+            }
+            const float a = clampf((radius - r) * S + 0.5f, 0.f, 1.f);
             Color c = a < 1 ? times(out[X], sample(m.around, m.w, m.h, sx, sy)) : 0;
             if (a > 0) {  // body shading, sampled inside its anti-aliased edge
                 const float k = r > inner ? inner / r : 1.f;
@@ -596,11 +967,10 @@ void drawKnob(Hd& hd, const KnobModel& m, int frame, float ox, float oy, float S
     const float cx = ox + KnobModel::kCx * S, cy = oy + KnobModel::kCy * S;
     for (int i = 0; i < 9; i++) {
         const float t = (-135.f + 33.75f * i) * kPi / 180.f, sx = std::sin(t), sy = -std::cos(t);
-        hd.capsule(cx + sx * 15.9f * S, cy + sy * 15.9f * S, cx + sx * 17.8f * S, cy + sy * 17.8f * S, 0.62f * S, 1.f,
+        hd.capsule(cx + sx * 15.9f * S, cy + sy * 15.9f * S, cx + sx * 18.8f * S, cy + sy * 18.8f * S, 0.62f * S, 1.f,
                    m.tick, opacity);
     }
-    const float t = frame >= 0 && frame < int(m.angle.size()) ? m.angle[size_t(frame)] : 0.f;
-    const float sx = std::sin(t), sy = -std::cos(t);
+    const float sx = std::sin(pointerAngle), sy = -std::cos(pointerAngle);
     hd.capsule(cx + sx * 0.8f * S, cy + sy * 0.8f * S, cx + sx * 11.9f * S, cy + sy * 11.9f * S, 0.75f * S, 1.f,
                m.pointer, opacity);
 }
@@ -739,31 +1109,52 @@ void HdRenderer::capture(const EditorView& v) {
         const Color frame = b->frameWidth() > 0 && b->hover() ? b->frameColor() : kNoFrame;
         if (g->name() == "scrButtGif")
             add(r, [=](Hd& hd, float S) { drawScrollArrow(hd, f, r.left * S, r.top * S, S, frame); });
-        else
-            add(r, [=](Hd& hd, float S) { drawButton(hd, f, r.left * S, r.top * S, S, frame); });
+        else {
+            const Rect withShadow{r.left - kButtonShadowPad, r.top - kButtonShadowPad,
+                                  r.right + kButtonShadowPad, r.bottom + kButtonShadowPad};
+            add(withShadow, [=](Hd& hd, float S) { drawButton(hd, f, r.left * S, r.top * S, S, frame); });
+        }
     }
-    // the displays, one item per character cell
+    // The displays: one item per display rather than per character cell, so the glow is not
+    // clipped at the cell edges (it used to be cut off at the top and right), and so the
+    // background is filled once before all the glyphs are drawn over it.
     for (const LcdDisplay* lcd : {&view.lcd(), &view.numLcd()}) {
         const Sprite* g = lcd->aniGif();
         if (!lcd->visible() || !(spriteIs(g, "charGIF") || spriteIs(g, "numCharGIF"))) continue;
         const SegmentFont* font = g->name() == "charGIF" ? &vfdFont(*g) : &ledDigitFont(*g);
+        struct CellDraw {
+            Rect r;
+            int frame;
+        };
+        std::vector<CellDraw> cells;
+        Rect grid{};
         for (int row = 0; row < lcd->rows(); row++)
             for (int col = 0; col < lcd->cols(); col++) {
                 const LcdDisplay::Cell& c = lcd->cell(col, row);
                 const int attr = c.attr >= lcd->numAttr() ? 0 : c.attr;
                 const int frame = attr + lcd->charMap()[c.ch] * lcd->numAttr();
                 const Rect r = absRect(*lcd, lcd->charX(col), lcd->charY(row), lcd->charWidth(), lcd->charHeight());
-                add(r, [=](Hd& hd, float S) {
-                                      hd.fill(hd.clip, font->background);
-                                      drawGlyph(hd, *font, frame, r.left * S, r.top * S, S);
-                                  });
+                cells.push_back({r, frame});
+                grid = grid.empty() ? r
+                                    : Rect{std::min(grid.left, r.left), std::min(grid.top, r.top),
+                                           std::max(grid.right, r.right), std::max(grid.bottom, r.bottom)};
             }
+        if (cells.empty()) continue;
+        constexpr int kGlowPad = 14;  // form pixels: enough for the widest glow at every zoom
+        const Rect item{grid.left - kGlowPad, grid.top - kGlowPad, grid.right + kGlowPad,
+                        grid.bottom + kGlowPad};
+        add(item, [=](Hd& hd, float S) {
+                              hd.fill(toWindow(grid, S), font->background);
+                              for (const CellDraw& c : cells)
+                                  drawGlyph(hd, *font, c.frame, c.r.left * S, c.r.top * S, S);
+                          });
     }
     // texts: the status bar and voices panels with their labels, the program name (the font
     // at the window's size; the panel is the clip, as the text is not exactly S times wider)
     auto scaled = [](const Font& font, float S) {
         Font f = font;
         f.height = int(std::lround(font.height * S));
+        f.allowBitmap = font.allowBitmap && S == 1.f;
         return f;
     };
     struct Text {
@@ -886,9 +1277,15 @@ std::vector<Rect> HdRenderer::render(double scale, Bitmap& out, const std::vecto
                 }
         }
     }
-    for (const Rect& b : blits) {
-        Hd hd{out, b};
+    if (panelScale_ != scale || panel_.width() != W || panel_.height() != H) {
+        panel_.resize(W, H, 0);
+        Hd hd{panel_, full};
         drawPanel(hd, S, text_);
+        panelScale_ = scale;
+    }
+    for (const Rect& b : blits) {
+        const ImageView src{panel_.row(b.top) + b.left, b.width(), b.height(), panel_.width()};
+        out.blit(b.left, b.top, src);
     }
     for (size_t i = 0; i < items_.size(); i++)
         if (todo[i]) {

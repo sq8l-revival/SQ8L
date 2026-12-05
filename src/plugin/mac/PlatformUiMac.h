@@ -52,4 +52,8 @@ private:
 // testing them on macOS): dispatch the next window event, waiting at most `seconds`.
 bool macRunLoopStep(double seconds);
 
+// True while the primary mouse button is held down anywhere on the system. A window-resize
+// drag is handled by the window server, so its release is not delivered as a MouseEvent.
+bool macPrimaryMouseButtonDown();
+
 }  // namespace sq8l::gui

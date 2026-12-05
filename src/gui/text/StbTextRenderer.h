@@ -2,6 +2,9 @@
 // using stb_truetype and the embedded Liberation Sans (metric-compatible with Arial):
 // regular, italic and bold italic (a bold upright font is drawn regular).
 // Integer advances like GDI (lfHeight < 0 means character (em) height in pixels).
+// Upright regular text at height -11 is drawn from the tight 11 px bitmap face (the
+// original's GDI bitmap look with a uniform one-pixel gap between letters at 100%);
+// italic, bold and every other size use the outlines.
 // antialias = false renders like Windows XP with ClearType off (binary glyphs); true
 // blends the glyph coverage with the background (smoother, as preferred by the user).
 #pragma once
@@ -20,6 +23,8 @@ class StbTextRenderer final : public TextRenderer {
 public:
     explicit StbTextRenderer(bool antialias = false);
     ~StbTextRenderer() override;
+
+    void setBitmapEnabled(bool enabled) { bitmapEnabled_ = enabled; }
 
     int textWidth(const Font& font, const std::string& text) override;
     int textHeight(const Font& font) override;
@@ -42,6 +47,7 @@ private:
     const Face* face(const Font& font) const;
 
     bool antialias_;
+    bool bitmapEnabled_ = true;
     std::unique_ptr<Face> regular_, italic_, boldItalic_;
     std::map<std::tuple<const Face*, int>, std::unique_ptr<Sized>> cache_;
     std::vector<uint8_t> scratch_, scratch2_;  // a glyph rendered by drawTextScaled

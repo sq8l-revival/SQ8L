@@ -61,6 +61,11 @@ private:
     };
     TextRenderer& text_;
     std::vector<Item> items_;
+    // The panel is independent of the editor state, so it is kept at the current scale and
+    // copied into redrawn regions instead of being rebuilt for every frame. The soft segment
+    // sprites are cached separately in HdRenderer.cpp.
+    mutable Bitmap panel_;
+    mutable double panelScale_ = 0.0;
 };
 
 }  // namespace sq8l::gui

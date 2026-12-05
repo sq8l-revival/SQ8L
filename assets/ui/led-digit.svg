@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1"
+     width="13.545" height="18.95"
+     viewBox="2.146 1.98 13.545 18.95">
+  <title>SQ8L bank digit (one glyph)</title>
+  <desc>Round-capped capsule segments matching HdRenderer::drawGlyph: red 7-segment digit, cropped to the segment artwork. Ids and data-bit values match HdRenderer::ledSegments.</desc>
+  <style>
+    /* on is the default; add class="off" to a group for the unlit segment. */
+    .segment.on .glow { opacity: 0.28; }
+    .segment.off .glow { opacity: 0; }
+    .segment.off .core { stroke: #44000e; fill: #44000e; }
+  </style>
+  <!-- Round-capped capsules, exactly as Hd::capsule draws them. The glow is the
+       1.9x-radius copy at 28% opacity that drawGlyph lays down before the core. -->
+  <g id="character">
+  <g id="seg-a" class="segment on" data-bit="0">
+    <line class="glow" x1="7.51" y1="3.96" x2="12.51" y2="3.96" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="7.51" y1="3.96" x2="12.51" y2="3.96" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-b" class="segment on" data-bit="1">
+    <line class="glow" x1="13.711" y1="5.45" x2="13.161" y2="9.55" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="13.711" y1="5.45" x2="13.161" y2="9.55" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-c" class="segment on" data-bit="2">
+    <line class="glow" x1="12.712" y1="12.9" x2="12.096" y2="17.5" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="12.712" y1="12.9" x2="12.096" y2="17.5" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-d" class="segment on" data-bit="3">
+    <line class="glow" x1="5.502" y1="18.95" x2="10.502" y2="18.95" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="5.502" y1="18.95" x2="10.502" y2="18.95" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-e" class="segment on" data-bit="4">
+    <line class="glow" x1="4.742" y1="12.9" x2="4.126" y2="17.5" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="4.742" y1="12.9" x2="4.126" y2="17.5" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-f" class="segment on" data-bit="5">
+    <line class="glow" x1="5.741" y1="5.45" x2="5.191" y2="9.55" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="5.741" y1="5.45" x2="5.191" y2="9.55" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g id="seg-g" class="segment on" data-bit="6">
+    <line class="glow" x1="6.556" y1="11.08" x2="11.556" y2="11.08" stroke="#f7152e" stroke-width="3.8" stroke-linecap="round" opacity="0.28"/>
+    <line class="core" x1="6.556" y1="11.08" x2="11.556" y2="11.08" stroke="#f7152e" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  </g>
+</svg>

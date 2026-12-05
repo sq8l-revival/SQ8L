@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   version="1.1"
+   id="svg1"
+   width="626"
+   height="430"
+   viewBox="0 0 626 430"
+   sodipodi:docname="signal-lines.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="5.9351023"
+     inkscape:cx="404.20533"
+     inkscape:cy="140.35141"
+     inkscape:window-width="1920"
+     inkscape:window-height="1019"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="g1" />
+  <g
+     inkscape:groupmode="layer"
+     inkscape:label="Image"
+     id="g1">
+    <path
+       id="rect1"
+       style="fill:#888799;stroke:none"
+       d="m 147,118 v 6 h -5 l 5,7.5 v 17 h 11 V 147 h -9 v -15.5 l 5,-7.5 h -5 v -4.5 h 9 V 118 Z m 55,0 v 1.5 h 75 V 118 Z m 120,0 v 1.5 h 5.69922 L 363,145.5 h 13 V 144 H 363.30078 L 328,118 Z m -120,3 v 1.5 h 14.69922 L 221.5,125 h 2.85742 L 217,121 Z m 308,0 v 23 h -21 v 1.5 h 23 V 121 Z m -259,20 8,4.5 h 18 V 144 h -17.69922 l -5.51758,-3 z m -49,6 v 1.5 h 75 V 147 Z m 120,0 v 1.5 h 54 V 147 Z m 98,0 v 1.5 h 25 V 147 Z m -57,3 -35.30078,25 H 322 v 1.5 h 6 l 35.30078,-25 H 376 V 150 Z m 126,0 v 1.5 h 21 V 174 h 2 v -24 z m -287,25 v 1.5 h 75 V 175 Z"
+       sodipodi:nodetypes="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" />
+  </g>
+</svg>

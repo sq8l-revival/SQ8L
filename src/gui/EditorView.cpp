@@ -226,6 +226,8 @@ EditorView::EditorView() {
     // Italic, to read as a status line rather than as a second counter.
     mtsLabel_ = std::make_unique<Label>("MtsLabel");
     mtsLabel_->setBounds(kMtsLeft, kMtsTop, kMtsWidth, 13);
+    // Keep the full span as the HD draw box when scaled glyph advances round differently.
+    mtsLabel_->autoSize = false;
     mtsLabel_->font = labelFont;
     mtsLabel_->font.italic = true;
     mtsLabel_->transparent = true;

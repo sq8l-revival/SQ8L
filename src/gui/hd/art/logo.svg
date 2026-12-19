@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   version="1.1"
+   id="svg1"
+   width="626"
+   height="430"
+   viewBox="0 0 626 430"
+   sodipodi:docname="logo.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="6.6307647"
+     inkscape:cx="101.04415"
+     inkscape:cy="328.31809"
+     inkscape:window-width="1920"
+     inkscape:window-height="1019"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="g1" />
+  <g
+     inkscape:groupmode="layer"
+     inkscape:label="Image"
+     id="g1">
+    <path
+       id="rect1"
+       style="fill:#9391a8;stroke:none"
+       d="m 27.25,305.25 v 9.5 H 41.5 v 4.5 H 27.25 v 2.5 h 16.5 v -9.5 h -14 v -4.5 h 14 v -2.5 z m 18,0 v 16.5 H 55 l -1,-2.5 h -6.25 v -11.5 h 11.5 v 11.5 H 57 l 1,2.5 h 3.75 v -16.5 z m 22,0 v 16.5 h 16.5 v -16.5 z m 18,0 v 16.5 h 16.25 v -2.5 H 87.75 v -14 z m -15.5,2.5 h 11.5 v 4.5 H 69.75 Z M 64,308 v 11 h 1 v -11 z m 5.75,6.75 h 11.5 v 4.5 h -11.5 z"
+       sodipodi:nodetypes="ccccccccccccccccccccccccccccccccccccccccccccccccccccc" />
+  </g>
+</svg>

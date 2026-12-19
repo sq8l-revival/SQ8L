@@ -886,10 +886,14 @@ std::vector<Rect> HdRenderer::render(double scale, Bitmap& out, const std::vecto
                 }
         }
     }
-    for (const Rect& b : blits) {
-        Hd hd{out, b};
+    if (panelScale_ != scale) {
+        panel_.resize(W, H, 0);
+        Hd hd{panel_, full};
         drawPanel(hd, S, text_);
+        panelScale_ = scale;
     }
+    for (const Rect& b : blits)
+        out.blit(b.left, b.top, ImageView{panel_.row(b.top) + b.left, b.width(), b.height(), panel_.width()});
     for (size_t i = 0; i < items_.size(); i++)
         if (todo[i]) {
             items_[i].draw(out, toWindow(items_[i].r, S).intersect(full), S);

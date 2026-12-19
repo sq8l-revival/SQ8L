@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "Bitmap.h"
 
@@ -108,6 +110,48 @@ struct Hd {
                     {edge(ax, ay, bx, by, px, py), edge(bx, by, cx, cy, px, py), edge(cx, cy, ax, ay, px, py)});
                 blend(x, y, c, clampf(0.5f - d, 0.f, 1.f));
             }
+    }
+    // Polygons (`pts`, `n`, form coordinates) filled together by the non-zero rule, anti-aliased:
+    // four scanlines per pixel row, each span's exact horizontal coverage.
+    template <class Poly>
+    void polygons(const Poly* polys, int count, float S, Color c) {
+        struct Edge {
+            float x0, y0, x1, y1;
+        };
+        std::vector<Edge> edges;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int k = 0; k < count; k++)
+            for (int i = 0, j = polys[k].n - 1; i < polys[k].n; j = i++) {
+                const Edge e{polys[k].pts[j].first * S, polys[k].pts[j].second * S, polys[k].pts[i].first * S,
+                             polys[k].pts[i].second * S};
+                x0 = std::min(x0, e.x1), y0 = std::min(y0, e.y1), x1 = std::max(x1, e.x1), y1 = std::max(y1, e.y1);
+                if (e.y0 != e.y1) edges.push_back(e);
+            }
+        const Rect k = area(x0, y0, x1, y1, 1);
+        if (k.empty()) return;
+        std::vector<float> cover(size_t(k.width()));
+        std::vector<std::pair<float, int>> crossings;  // x, winding direction
+        for (int Y = k.top; Y < k.bottom; Y++) {
+            std::fill(cover.begin(), cover.end(), 0.f);
+            for (int sub = 0; sub < 4; sub++) {
+                const float y = Y + (sub + 0.5f) * 0.25f;
+                crossings.clear();
+                for (const Edge& e : edges)
+                    if ((e.y0 <= y) != (e.y1 <= y))
+                        crossings.emplace_back(e.x0 + (y - e.y0) / (e.y1 - e.y0) * (e.x1 - e.x0), e.y0 <= y ? 1 : -1);
+                std::sort(crossings.begin(), crossings.end());
+                int winding = 0;
+                float from = 0;
+                for (const auto& [x, dir] : crossings) {
+                    if (winding == 0) from = x;
+                    winding += dir;
+                    if (winding != 0) continue;
+                    for (int X = std::max(k.left, int(std::floor(from))); X < std::min(k.right, int(std::ceil(x))); X++)
+                        cover[size_t(X - k.left)] += std::max(0.f, std::min(x, X + 1.f) - std::max(from, float(X))) * 0.25f;
+                }
+            }
+            for (int X = k.left; X < k.right; X++) blend(X, Y, c, std::min(cover[size_t(X - k.left)], 1.f));
+        }
     }
 };
 

@@ -7,12 +7,14 @@
 //   sq8l_hd_check [snapshot dir]
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "EditorView.h"
 #include "Letterbox.h"
+#include "hd/HdDraw.h"
 #include "hd/HdRenderer.h"
 #include "text/StbTextRenderer.h"
 
@@ -126,6 +128,22 @@ int main(int argc, char** argv) {
           "from -135 to +135 degrees (" + std::to_string(HdRenderer::knobAngle(0)) + ", " +
               std::to_string(HdRenderer::knobAngle(127)) + ")");
     check(std::fabs(HdRenderer::knobAngle(63) + HdRenderer::knobAngle(64)) < 4, "up between frames 63 and 64");
+
+    std::printf("Polygons (panel art):\n");
+    {
+        // A square with a square hole (the inner one wound the other way) and a half-pixel edge.
+        const std::pair<float, float> outer[] = {{1, 1}, {1, 9}, {9.5f, 9}, {9.5f, 1}};
+        const std::pair<float, float> inner[] = {{3, 3}, {7, 3}, {7, 7}, {3, 7}};
+        const struct {
+            const std::pair<float, float>* pts;
+            int n;
+        } polys[] = {{outer, 4}, {inner, 4}};
+        Bitmap b{12, 12, 0};
+        hd::Hd{b, Rect{0, 0, 12, 12}}.polygons(polys, 2, 1.f, 0xFFFFFF);
+        check(b.pixel(2, 2) == 0xFFFFFF && b.pixel(8, 8) == 0xFFFFFF, "inside: covered");
+        check(b.pixel(5, 5) == 0 && b.pixel(0, 0) == 0 && b.pixel(10, 5) == 0, "the hole and outside: untouched");
+        check(std::abs(int(b.pixel(9, 5) & 0xFF) - 128) <= 1, "a half-covered pixel: half");
+    }
 
     std::printf("Editor:\n");
     StbTextRenderer text{true};

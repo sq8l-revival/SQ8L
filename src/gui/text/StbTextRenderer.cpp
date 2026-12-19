@@ -19,9 +19,53 @@ extern const uint8_t kLiberationSansBoldItalic[];
 extern const size_t kLiberationSansBoldItalicSize;
 }  // namespace fonts
 
+namespace {
+
+// Coverage is blended in linear light (sRGB decoded, mixed, encoded again): blended as sRGB
+// values, the partly covered edges of light text on a dark ground go dim.
+struct Gamma {
+    float lin[256];
+    uint8_t enc[4096];
+    Gamma() {
+        for (int i = 0; i < 256; i++) {
+            const float c = i / 255.f;
+            lin[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+        for (int i = 0; i < 4096; i++) {
+            const float l = i / 4095.f;
+            const float c = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.f / 2.4f) - 0.055f;
+            enc[i] = static_cast<uint8_t>(std::min(255.f, c * 255.f + 0.5f));
+        }
+    }
+};
+
+Color blendLinear(Color fg, Color bg, unsigned a) {
+    static const Gamma g;
+    const float t = a / 255.f;
+    const auto ch = [&](int shift) {
+        const float l = g.lin[(fg >> shift) & 0xFF] * t + g.lin[(bg >> shift) & 0xFF] * (1.f - t);
+        return static_cast<int>(g.enc[static_cast<int>(l * 4095.f + 0.5f)]);
+    };
+    return rgb(ch(16), ch(8), ch(0));
+}
+
+}  // namespace
+
 struct StbTextRenderer::Face {
     stbtt_fontinfo info{};
-    explicit Face(const uint8_t* data) { stbtt_InitFont(&info, data, stbtt_GetFontOffsetForIndex(data, 0)); }
+    float xHeight = 0;  // font units
+    explicit Face(const uint8_t* data) {
+        stbtt_InitFont(&info, data, stbtt_GetFontOffsetForIndex(data, 0));
+        int x0, y0, x1, y1;
+        if (stbtt_GetCodepointBox(&info, 'x', &x0, &y0, &x1, &y1)) xHeight = static_cast<float>(y1);
+    }
+    // The vertical scale that puts the x-height on a whole pixel (the width keeps `scale`).
+    // stb_truetype does not hint: at 11 pixels the x-height is 5.8, and the tops of the
+    // letters fade out in a part-covered row.
+    float fitY(float scale) const {
+        const float h = xHeight * scale;
+        return h >= 1 ? scale * std::round(h) / h : scale;
+    }
 };
 
 struct StbTextRenderer::Sized {
@@ -39,14 +83,15 @@ struct StbTextRenderer::Sized {
         stbtt_GetCodepointHMetrics(&face->info, cp, &adv, &lsb);
         g.advance = static_cast<int>(std::lround(adv * scale));
         int x0, y0, x1, y1;
-        stbtt_GetCodepointBitmapBox(&face->info, cp, scale, scale, &x0, &y0, &x1, &y1);
+        const float sy = face->fitY(scale);
+        stbtt_GetCodepointBitmapBox(&face->info, cp, scale, sy, &x0, &y0, &x1, &y1);
         g.w = x1 - x0;
         g.h = y1 - y0;
         g.xoff = x0;
         g.yoff = y0;
         if (g.w > 0 && g.h > 0) {
             std::vector<uint8_t> cov(static_cast<size_t>(g.w) * g.h);
-            stbtt_MakeCodepointBitmap(&face->info, cov.data(), g.w, g.h, g.w, scale, scale, cp);
+            stbtt_MakeCodepointBitmap(&face->info, cov.data(), g.w, g.h, g.w, scale, sy, cp);
             g.mask.resize(cov.size());
             for (size_t i = 0; i < cov.size(); i++) g.mask[i] = antialias ? cov[i] : (cov[i] >= 128 ? 255 : 0);
         }
@@ -118,11 +163,7 @@ void StbTextRenderer::drawText(Bitmap& target, int x, int y, const Rect& clip, c
                     target.setPixel(px, py, font.color);
                     continue;
                 }
-                const Color bg = target.pixel(px, py);
-                const auto mix = [a](unsigned f, unsigned b) { return (f * a + b * (255 - a) + 127) / 255; };
-                target.setPixel(px, py, rgb(static_cast<int>(mix((font.color >> 16) & 0xFF, (bg >> 16) & 0xFF)),
-                                            static_cast<int>(mix((font.color >> 8) & 0xFF, (bg >> 8) & 0xFF)),
-                                            static_cast<int>(mix(font.color & 0xFF, bg & 0xFF))));
+                target.setPixel(px, py, blendLinear(font.color, target.pixel(px, py), a));
             }
         }
         pen += g.advance;
@@ -133,20 +174,11 @@ void StbTextRenderer::drawTextScaled(Bitmap& target, float x, float baseline, fl
                                      const Font& font, const std::string& text, float embolden) {
     Sized& s = sized(font);  // the layout: drawText's advances
     const stbtt_fontinfo* info = &s.face->info;
-    // Grid fitting at the small sizes. stb_truetype does not hint, so around one window
-    // pixel per form pixel the strokes of an 11 pixel face fall across pixel boundaries and
-    // hardly a pixel is fully covered: the text turns soft, where the original's hinted text
-    // had solid stems. Here the origin is snapped to the pixel grid and the coverage is
-    // pushed towards 0 or 1, which gives the stems their cores back. It fades out by twice
-    // the size, where plain anti-aliasing is what is wanted; `embolden`, which compensates
-    // for the thin unhinted strokes, fades out with it.
-    const float sharp = std::max(0.f, std::min(1.f, 2.f - scale));
-    if (sharp > 0) x = std::floor(x + 0.5f), baseline = std::floor(baseline + 0.5f);
-    const float contrast = 1.f + sharp, mid = 0.5f - 0.15f * sharp;
-    const float sc = s.scale * scale, wider = std::max(embolden * (1.f - 0.5f * sharp) * scale, 0.f);
+    // The baseline on a whole pixel, so the x-height fitted by fitY lands on one too.
+    const int by = static_cast<int>(std::floor(baseline + 0.5f));
+    const float fy = 0.f;
+    const float sc = s.scale * scale, scy = s.face->fitY(sc), wider = std::max(embolden * scale, 0.f);
     const Rect c = clip.intersect(Rect{0, 0, target.width(), target.height()});
-    const float fy = baseline - std::floor(baseline);
-    const int by = static_cast<int>(std::floor(baseline));
     float pen = x;
     for (unsigned char ch : text) {
         // the glyph at pen and, when emboldened, again `wider` to the right (the coverage is
@@ -159,7 +191,7 @@ void StbTextRenderer::drawTextScaled(Bitmap& target, float x, float baseline, fl
             bx[k] = static_cast<int>(std::floor(p));
             fx[k] = p - std::floor(p);
             int x0, y0, x1, y1;
-            stbtt_GetCodepointBitmapBoxSubpixel(info, ch, sc, sc, fx[k], fy, &x0, &y0, &x1, &y1);
+            stbtt_GetCodepointBitmapBoxSubpixel(info, ch, sc, scy, fx[k], fy, &x0, &y0, &x1, &y1);
             gx0[k] = bx[k] + x0, gy0[k] = by + y0, gw[k] = x1 - x0, gh[k] = y1 - y0;
             if (k == 0) ux0 = gx0[0], uy0 = gy0[0], ux1 = gx0[0] + gw[0], uy1 = gy0[0] + gh[0];
             else ux0 = std::min(ux0, gx0[1]), uy0 = std::min(uy0, gy0[1]), ux1 = std::max(ux1, gx0[1] + gw[1]),
@@ -170,18 +202,13 @@ void StbTextRenderer::drawTextScaled(Bitmap& target, float x, float baseline, fl
             scratch_.assign(static_cast<size_t>(w) * h, 0);
             for (int k = 0; k < copies; k++) {
                 scratch2_.assign(static_cast<size_t>(gw[k]) * gh[k], 0);
-                stbtt_MakeCodepointBitmapSubpixel(info, scratch2_.data(), gw[k], gh[k], gw[k], sc, sc, fx[k], fy, ch);
+                stbtt_MakeCodepointBitmapSubpixel(info, scratch2_.data(), gw[k], gh[k], gw[k], sc, scy, fx[k], fy, ch);
                 for (int yy = 0; yy < gh[k]; yy++)
                     for (int xx = 0; xx < gw[k]; xx++) {
                         uint8_t& d = scratch_[static_cast<size_t>(gy0[k] - uy0 + yy) * w + (gx0[k] - ux0 + xx)];
                         d = std::max(d, scratch2_[static_cast<size_t>(yy) * gw[k] + xx]);
                     }
             }
-            if (contrast > 1.f)
-                for (uint8_t& a : scratch_) {
-                    const float v = (a / 255.f - mid) * contrast + 0.5f;
-                    a = static_cast<uint8_t>(std::max(0.f, std::min(1.f, v)) * 255.f + 0.5f);
-                }
             for (int gy = 0; gy < h; gy++) {
                 const int py = uy0 + gy;
                 if (py < c.top || py >= c.bottom) continue;
@@ -189,11 +216,7 @@ void StbTextRenderer::drawTextScaled(Bitmap& target, float x, float baseline, fl
                     const int px = ux0 + gx;
                     const unsigned a = scratch_[static_cast<size_t>(gy) * w + gx];
                     if (a == 0 || px < c.left || px >= c.right) continue;
-                    const Color bg = target.pixel(px, py);
-                    const auto mix = [a](unsigned f, unsigned b) { return (f * a + b * (255 - a) + 127) / 255; };
-                    target.setPixel(px, py, rgb(static_cast<int>(mix((font.color >> 16) & 0xFF, (bg >> 16) & 0xFF)),
-                                                static_cast<int>(mix((font.color >> 8) & 0xFF, (bg >> 8) & 0xFF)),
-                                                static_cast<int>(mix(font.color & 0xFF, bg & 0xFF))));
+                    target.setPixel(px, py, blendLinear(font.color, target.pixel(px, py), a));
                 }
             }
         }

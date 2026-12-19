@@ -226,6 +226,9 @@ EditorView::EditorView() {
     // Italic, to read as a status line rather than as a second counter.
     mtsLabel_ = std::make_unique<Label>("MtsLabel");
     mtsLabel_->setBounds(kMtsLeft, kMtsTop, kMtsWidth, 13);
+    // The whole span, not the text's width at 1x: scaled up, the text is a little wider, and
+    // the HD renderer clips it to these bounds.
+    mtsLabel_->autoSize = false;
     mtsLabel_->font = labelFont;
     mtsLabel_->font.italic = true;
     mtsLabel_->transparent = true;

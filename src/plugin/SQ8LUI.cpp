@@ -24,6 +24,7 @@
 
 #include "DistrhoUI.hpp"
 #include "EditorView.h"
+#include "Letterbox.h"
 #include "SQ8LPlugin.hpp"
 #include "hd/HdRenderer.h"
 #include "logic/EditorController.h"
@@ -62,7 +63,10 @@ using NativePlatform = sq8l::gui::PlatformUiWin;
 START_NAMESPACE_DISTRHO
 
 using sq8l::gui::EditorView;
+using sq8l::gui::Letterbox;
 using sq8l::gui::MouseButton;
+
+static_assert(Letterbox::kFormW == EditorView::kWidth && Letterbox::kFormH == EditorView::kHeight);
 
 namespace {
 
@@ -178,6 +182,7 @@ public:
           frame_(EditorView::kWidth, EditorView::kHeight) {
         // Resizable from the original's size up, aspect ratio kept (OPTIONS -> Zoom or the
         // host's window handle); opens at the size last chosen ([port] zoom in SQ8L.ini).
+        // A window manager that ignores the aspect hint gets the editor letterboxed.
         const double scale = getScaleFactor();
         setGeometryConstraints(static_cast<uint>(EditorView::kWidth * scale),
                                static_cast<uint>(EditorView::kHeight * scale), true, false);
@@ -251,9 +256,9 @@ public:
                 return true;
             };
             dh.setCursorPos = [this](sq8l::gui::Point p) {
-                sq8l::x11::warpPointer(getWindow().getNativeWindowHandle(),
-                                       static_cast<int>(p.x * static_cast<double>(getWidth()) / EditorView::kWidth),
-                                       static_cast<int>(p.y * static_cast<double>(getHeight()) / EditorView::kHeight));
+                const Letterbox b = box();
+                sq8l::x11::warpPointer(getWindow().getNativeWindowHandle(), static_cast<int>(b.windowX(p.x)),
+                                       static_cast<int>(b.windowY(p.y)));
             };
             dh.setCursorVisible = [this](bool v) {
                 sq8l::x11::setCursorVisible(getWindow().getNativeWindowHandle(), v);
@@ -338,9 +343,10 @@ protected:
             view_->render(frame_);
             hdRenderer_.capture(*view_);
         }
-        const int W = static_cast<int>(getWidth()), H = static_cast<int>(getHeight());
+        const Letterbox b = box();
+        const int W = static_cast<int>(b.w), H = static_cast<int>(b.h);
         overlayShown_ = drawn_ && drawn_->hasOverlay();
-        if (displayHd(W, H)) return;
+        if (displayHd(b)) return;
         hdValid_ = false;
         if (drawn_ && drawn_->hasOverlay()) {  // drawn menus and dialogs over the editor
             overlay_ = frame_;
@@ -353,7 +359,7 @@ protected:
         // Debugging aid: SQ8L_UI_FRAME=/path/frame.ppm keeps the last frame shown (with overlays).
         saveFrame(EditorView::kWidth, EditorView::kHeight, rgb_);
         // Sharp scaling: the frame is enlarged with nearest neighbour to the integer multiple k
-        // that covers the window, then filtered down to the window size. Pixels stay crisp
+        // that covers the editor, then filtered down to the editor's size. Pixels stay crisp
         // and even at any size; at an exact multiple the frame is drawn with nearest only.
         int k = static_cast<int>(std::ceil(std::max(W / double(EditorView::kWidth), H / double(EditorView::kHeight)) - 1e-6));
         k = std::max(1, std::min(k, 6));
@@ -376,18 +382,18 @@ protected:
                          GL_UNSIGNED_BYTE, src);
             textureK_ = texK;
         }
-        drawTexture(W, H);
+        drawTexture(b);
     }
 
-    // HD graphics (src/gui/hd): the editor drawn at the window's size, redrawn where the
+    // HD graphics (src/gui/hd): the editor drawn at its size in the window, redrawn where the
     // classic frame changed and uploaded 1:1, with the drawn menus and dialogs (Linux) over it
-    // at the same size. False when the window is larger than the largest texture (the classic
+    // at the same size. False when the editor is larger than the largest texture (the classic
     // frame is shown then).
-    bool displayHd(int W, int H) {
+    bool displayHd(const Letterbox& b) {
         using sq8l::gui::HdRenderer;
         using sq8l::gui::Rect;
         if (!maxTexture_) glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture_);
-        const double S = W / double(EditorView::kWidth);
+        const double S = b.w / EditorView::kWidth;
         const int w = static_cast<int>(std::lround(EditorView::kWidth * S));
         const int h = static_cast<int>(std::lround(EditorView::kHeight * S));
         if (w > maxTexture_ || h > maxTexture_) return false;
@@ -426,7 +432,7 @@ protected:
                 hdComposite_.toRGB24(hdRgb_.data());
                 saveFrame(w, h, hdRgb_);
             }
-            drawTexture(W, H);
+            drawTexture(b);
             return true;
         }
         if (hdComposed_) {  // the menu or dialog has closed: the picture alone, all of it
@@ -462,7 +468,7 @@ protected:
             hdOut_.toRGB24(hdRgb_.data());
             saveFrame(w, h, hdRgb_);
         }
-        drawTexture(W, H);
+        drawTexture(b);
         return true;
     }
 
@@ -485,16 +491,21 @@ protected:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    // The texture over the whole window.
-    void drawTexture(int W, int H) {
-        const float w = static_cast<float>(W), h = static_cast<float>(H);
+    // The texture over the editor's place in the window.
+    void drawTexture(const Letterbox& b) {
+        if (b.x > 0 || b.y > 0) {  // the bars: opaque, DGL clears to transparent black
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        const float x0 = static_cast<float>(b.x), y0 = static_cast<float>(b.y);
+        const float x1 = static_cast<float>(b.x + b.w), y1 = static_cast<float>(b.y + b.h);
         glEnable(GL_TEXTURE_2D);
         glColor4f(1, 1, 1, 1);
         glBegin(GL_QUADS);
-        glTexCoord2f(0, 0); glVertex2f(0, 0);
-        glTexCoord2f(1, 0); glVertex2f(w, 0);
-        glTexCoord2f(1, 1); glVertex2f(w, h);
-        glTexCoord2f(0, 1); glVertex2f(0, h);
+        glTexCoord2f(0, 0); glVertex2f(x0, y0);
+        glTexCoord2f(1, 0); glVertex2f(x1, y0);
+        glTexCoord2f(1, 1); glVertex2f(x1, y1);
+        glTexCoord2f(0, 1); glVertex2f(x0, y1);
         glEnd();
         glDisable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -516,8 +527,9 @@ protected:
         // shrink the editor and persist the wrong size at close.
         if (opening_ != Opening::open) return;
         const double base = EditorView::kWidth * getScaleFactor();
+        const double w = Letterbox::fit(ev.size.getWidth(), ev.size.getHeight()).w;
         const int z = std::max(sq8l::Settings::kMinZoom,
-                               std::min(sq8l::Settings::kMaxZoom, static_cast<int>(ev.size.getWidth() * 100.0 / base + 0.5)));
+                               std::min(sq8l::Settings::kMaxZoom, static_cast<int>(w * 100.0 / base + 0.5)));
         if (z == zoom_) return;
         zoom_ = z;
         if (controller_) {
@@ -895,9 +907,12 @@ private:
     void acquireEngine() { plugin_.engineMutex().lock(); ++depth_; }
     void releaseEngine() { --depth_; plugin_.engineMutex().unlock(); }
 
+    Letterbox box() const { return Letterbox::fit(getWidth(), getHeight()); }
+
     void toForm(double px, double py, int& x, int& y) const {
-        x = static_cast<int>(px * EditorView::kWidth / static_cast<double>(getWidth()));
-        y = static_cast<int>(py * EditorView::kHeight / static_cast<double>(getHeight()));
+        const Letterbox b = box();
+        x = b.formX(px);
+        y = b.formY(py);
     }
 
     static uint32_t bit(MouseButton b) {

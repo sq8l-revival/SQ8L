@@ -10,6 +10,7 @@
 #include "PlatformUiWin.h"
 
 #include "DarkMenu.h"
+#include "Letterbox.h"
 
 #include <fstream>
 #include <iterator>
@@ -21,7 +22,6 @@ namespace sq8l::gui {
 
 namespace {
 
-constexpr int kFormW = 626, kFormH = 430;
 constexpr int kCtlList = 100, kCtlOk = 101, kCtlCancel = 102, kCtlCompare = 103, kCtlBank = 104;
 const char* const kDialogClass = "SQ8LPortV1Dialog";
 
@@ -81,14 +81,15 @@ struct PlatformUiWin::Impl {
     HFONT dialogFont = nullptr;
     DarkMenu darkMenu;
 
-    double scale() const {
+    Letterbox box() const {
         RECT r;
         GetClientRect(hwnd, &r);
-        return (r.right - r.left) / static_cast<double>(kFormW);
+        return Letterbox::fit(r.right - r.left, r.bottom - r.top);
     }
+    double scale() const { return box().w / Letterbox::kFormW; }
     POINT screenOfForm(int x, int y) const {
-        const double s = scale();
-        POINT p{static_cast<LONG>(x * s), static_cast<LONG>(y * s)};
+        const Letterbox b = box();
+        POINT p{static_cast<LONG>(b.windowX(x)), static_cast<LONG>(b.windowY(y))};
         ClientToScreen(hwnd, &p);
         return p;
     }
@@ -293,8 +294,8 @@ Point PlatformUiWin::cursorPos() {
     POINT p;
     GetCursorPos(&p);
     ScreenToClient(impl_->hwnd, &p);
-    const double s = impl_->scale();
-    return {static_cast<int>(p.x / s), static_cast<int>(p.y / s)};
+    const Letterbox b = impl_->box();
+    return {b.formX(p.x), b.formY(p.y)};
 }
 
 void PlatformUiWin::setCursorPos(Point p) {
@@ -327,7 +328,8 @@ void PlatformUiWin::beginNameEdit(int left, int top, int width, int height, cons
         SendMessageA(I.edit, WM_SETFONT, reinterpret_cast<WPARAM>(I.editFont), TRUE);
     }
     SetWindowTextA(I.edit, text.c_str());
-    MoveWindow(I.edit, static_cast<int>(left * s), static_cast<int>(top * s), static_cast<int>(width * s),
+    const Letterbox b = I.box();
+    MoveWindow(I.edit, static_cast<int>(b.windowX(left)), static_cast<int>(b.windowY(top)), static_cast<int>(width * s),
                static_cast<int>(height * s), TRUE);
     ShowWindow(I.edit, SW_SHOW);
     SetFocus(I.edit);

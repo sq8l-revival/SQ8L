@@ -25,8 +25,8 @@ public:
     int textHeight(const Font& font) override;
     int textAscent(const Font& font) override;
     void drawText(Bitmap& target, int x, int y, const Rect& clip, const Font& font, const std::string& text) override;
-    // Antialiased, glyphs placed at fractional positions; grid fitted below twice the size,
-    // where anti-aliasing alone leaves the strokes of a small face without a solid pixel.
+    // Antialiased, glyphs placed at fractional positions across, the baseline and the x-height
+    // on whole pixels.
     void drawTextScaled(Bitmap& target, float x, float baseline, float scale, const Rect& clip, const Font& font,
                         const std::string& text, float embolden = 0) override;
 

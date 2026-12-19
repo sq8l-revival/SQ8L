@@ -10,13 +10,14 @@
 #include <fstream>
 #include <iterator>
 
+#include "Letterbox.h"
 #include "logic/Dialogs.h"
 
+using sq8l::gui::Letterbox;
 using sq8l::gui::MenuItem;
 using sq8l::gui::ModalDialog;
 
 namespace {
-constexpr double kFormW = 626.0, kFormH = 430.0;
 NSString* ns(const std::string& s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSWindowsCP1252StringEncoding] ?: @"";
 }
@@ -180,11 +181,13 @@ struct PlatformUiMac::Impl {
     SQ8LPortV1NameField* nameField = nil;
     SQ8LPortV1NameDelegate* nameDelegate = nil;
 
-    double scale() const { return view.bounds.size.width / kFormW; }
+    Letterbox box() const { return Letterbox::fit(view.bounds.size.width, view.bounds.size.height); }
+    double scale() const { return box().w / Letterbox::kFormW; }
     // form point -> view point
     NSPoint toView(int x, int y) const {
-        const double s = scale();
-        return view.isFlipped ? NSMakePoint(x * s, y * s) : NSMakePoint(x * s, view.bounds.size.height - y * s);
+        const Letterbox b = box();
+        const double vx = b.windowX(x), vy = b.windowY(y);
+        return view.isFlipped ? NSMakePoint(vx, vy) : NSMakePoint(vx, view.bounds.size.height - vy);
     }
     NSRect formRect(int l, int t, int w, int h) const {
         const double s = scale();
@@ -365,9 +368,9 @@ Point PlatformUiMac::cursorPos() {
     const NSPoint screen = [NSEvent mouseLocation];
     const NSPoint win = [v.window convertPointFromScreen:screen];
     const NSPoint p = [v convertPoint:win fromView:nil];
-    const double s = impl_->scale();
+    const Letterbox b = impl_->box();
     const double y = v.isFlipped ? p.y : v.bounds.size.height - p.y;
-    return {static_cast<int>(p.x / s), static_cast<int>(y / s)};
+    return {b.formX(p.x), b.formY(y)};
 }
 
 void PlatformUiMac::setCursorPos(Point p) {

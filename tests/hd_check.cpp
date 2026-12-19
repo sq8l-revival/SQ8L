@@ -1,15 +1,18 @@
 // HD graphics (src/gui/hd) without a window: what is read from the original's bitmaps (the
 // display segments each frame lights, the knob angles), and the editor drawn at several
-// scales, where redrawing only what changed must give the same pixels as a full redraw.
+// scales, where redrawing only what changed must give the same pixels as a full redraw. And
+// where the editor sits in a window of any shape (Letterbox).
 // With a directory, snapshots of the classic frame and the HD renders (PPM) for a visual check.
 //
 //   sq8l_hd_check [snapshot dir]
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "EditorView.h"
+#include "Letterbox.h"
 #include "hd/HdRenderer.h"
 #include "text/StbTextRenderer.h"
 
@@ -182,6 +185,28 @@ int main(int argc, char** argv) {
         view.button("buttOsc2").setAniIdx(0);
         view.ledAm().setValue(0);
         view.render(classic);
+    }
+
+    std::printf("Letterbox:\n");
+    const auto fits = [](int W, int H, double x, double y, double w, double h) {
+        const Letterbox b = Letterbox::fit(W, H);
+        return b.x == x && b.y == y && b.w == w && b.h == h;
+    };
+    check(fits(626, 430, 0, 0, 626, 430) && fits(939, 645, 0, 0, 939, 645), "100% and 150% fill the window");
+    check(fits(858, 589, 0, 0, 858, 589), "137% (858x589, a pixel off the aspect ratio) fills the window");
+    check(fits(1920, 1080, 174, 0, 1572, 1080), "1920x1080: 1572x1080 at x 174, bars left and right");
+    check(fits(800, 1200, 0, 325, 800, 550), "800x1200: 800x550 at y 325, bars above and below");
+    const Letterbox wide = Letterbox::fit(1920, 1080), tall = Letterbox::fit(800, 1200);
+    check(wide.formX(0) < 0 && wide.formX(1919) >= 626 && tall.formY(0) < 0 && tall.formY(1199) >= 430,
+          "the bars are outside the form");
+    const std::pair<int, int> sizes[] = {{626, 430},   {858, 589},   {939, 645},  {1252, 860},
+                                         {1878, 1290}, {1920, 1080}, {800, 1200}, {1000, 1000}};
+    for (const auto& [W, H] : sizes) {
+        const Letterbox b = Letterbox::fit(W, H);
+        bool back = true;
+        for (int x = 0; x < 626; x++) back = back && b.formX(b.windowX(x)) == x;
+        for (int y = 0; y < 430; y++) back = back && b.formY(b.windowY(y)) == y;
+        check(back, std::to_string(W) + "x" + std::to_string(H) + ": a form pixel warped to and read back is itself");
     }
 
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "OK", failures);

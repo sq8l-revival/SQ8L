@@ -61,6 +61,9 @@ private:
     };
     TextRenderer& text_;
     std::vector<Item> items_;
+    // The panel does not depend on the editor's state: drawn once per scale, copied from after.
+    mutable Bitmap panel_;
+    mutable double panelScale_ = 0;
 };
 
 }  // namespace sq8l::gui

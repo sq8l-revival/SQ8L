@@ -524,6 +524,8 @@ struct ButtonModel {
 };
 
 constexpr float kButtonGrain = 0.5f;
+// The blur reaches two form pixels. Keep one neutral pixel for linear sampling.
+constexpr int kButtonShadowPad = 3;
 
 int luma(Color c) { return (ch(c, 16) * 3 + ch(c, 8) * 6 + ch(c, 0)) / 10; }
 bool isWhite(Color c) { return ch(c, 16) > 225 && ch(c, 8) > 225 && ch(c, 0) > 225; }
@@ -640,13 +642,23 @@ ButtonModel modelButton(const ImageView& f) {
     // the shadow around the button, as a darkening of what is under it (inside the border:
     // as dark as next to it, so that smooth sampling does not lighten the edge)
     const Color bg = f.at(0, 0);
-    m.shade.assign(size_t(f.width * f.height), {1.f, 1.f, 1.f});
+    const int shadeWidth = f.width + 2 * kButtonShadowPad;
+    const int shadeHeight = f.height + 2 * kButtonShadowPad;
+    m.shade.assign(size_t(shadeWidth * shadeHeight), {1.f, 1.f, 1.f});
     for (int y = 0; y < f.height; y++)
         for (int x = 0; x < f.width; x++) {
             const bool inside = x >= x0 && x <= x1 && y >= y0 && y <= y1;
             const Color c = inside ? f.at(clampi(x, 0, f.width - 1), y1 + 1 < f.height ? y1 + 1 : y1) : f.at(x, y);
-            m.shade[size_t(y * f.width + x)] = ratioOf(c, bg);
+            m.shade[size_t((y + kButtonShadowPad) * shadeWidth + x + kButtonShadowPad)] = ratioOf(c, bg);
         }
+    // Soften the shadow in the cached 1x mask, keeping the bevel and face crisp.
+    constexpr float shadowSigma = 0.65f;
+    std::vector<float> channel(m.shade.size());
+    for (size_t c = 0; c < 3; c++) {
+        for (size_t i = 0; i < channel.size(); i++) channel[i] = m.shade[i][c];
+        blurMask(channel, shadeWidth, shadeHeight, shadowSigma);
+        for (size_t i = 0; i < channel.size(); i++) m.shade[i][c] = channel[i];
+    }
     m.ok = true;
     return m;
 }
@@ -660,39 +672,21 @@ const ButtonModel& buttonModel(const ImageView& f) {
     return it->second;
 }
 
-// Sharp sampling of a profile at p (its pixels): the two entries to mix (i0, i1) and the
-// weight of i1. 1-pixel features stay crisp at any scale.
-float sharpAt(float p, float S, int n, int& i0, int& i1) {
-    const int i = int(std::floor(p));
-    i0 = clampi(i, 0, n - 1), i1 = clampi(i + 1, 0, n - 1);
-    return clampf((p - i - 0.5f) * S + 0.5f, 0.f, 1.f);
-}
-
-// Sampled sharply in both directions: a pixel stays flat, the step to the next takes one of the
-// window's.
-std::array<float, 3> sampleSharp(const std::vector<std::array<float, 3>>& img, int w, int h, float x, float y,
-                                 float S) {
-    int x0, x1, y0, y1;
-    const float tx = sharpAt(x - 0.5f, S, w, x0, x1), ty = sharpAt(y - 0.5f, S, h, y0, y1);
-    auto at = [&](int xx, int yy) { return img[size_t(yy) * size_t(w) + size_t(xx)]; };
-    const auto &a = at(x0, y0), &b = at(x1, y0), &c = at(x0, y1), &d = at(x1, y1);
-    std::array<float, 3> v{};
-    for (size_t i = 0; i < 3; i++) v[i] = (a[i] * (1 - tx) + b[i] * tx) * (1 - ty) + (c[i] * (1 - tx) + d[i] * tx) * ty;
-    return v;
-}
-
 void drawButton(Hd& hd, const ImageView& f, float ox, float oy, float S, Color hoverFrame) {
     const ButtonModel& m = buttonModel(f);
     if (m.ok) {
         // the shadow, then the border and the body over it
-        const Rect area = Rect{int(std::lround(ox)), int(std::lround(oy)), int(std::lround(ox + f.width * S)),
-                               int(std::lround(oy + f.height * S))}
+        const int shadeWidth = f.width + 2 * kButtonShadowPad;
+        const int shadeHeight = f.height + 2 * kButtonShadowPad;
+        const float shadowX = ox - kButtonShadowPad * S, shadowY = oy - kButtonShadowPad * S;
+        const Rect area = Rect{int(std::floor(shadowX)), int(std::floor(shadowY)),
+                               int(std::ceil(shadowX + shadeWidth * S)), int(std::ceil(shadowY + shadeHeight * S))}
                               .intersect(hd.clip);
         for (int Y = area.top; Y < area.bottom; Y++) {
             Color* out = hd.b.row(Y);
             for (int X = area.left; X < area.right; X++)
-                out[X] = times(out[X],
-                               sampleSharp(m.shade, f.width, f.height, (X + 0.5f - ox) / S, (Y + 0.5f - oy) / S, S));
+                out[X] = times(out[X], sample(m.shade, shadeWidth, shadeHeight,
+                                             (X + 0.5f - shadowX) / S, (Y + 0.5f - shadowY) / S));
         }
         // On whole window pixels, leaving only the round corners anti-aliased.
         const float X0 = float(std::lround(ox + m.x0 * S)), Y0 = float(std::lround(oy + m.y0 * S));
@@ -764,14 +758,60 @@ void drawScrollArrow(Hd& hd, const ImageView& f, float ox, float oy, float S, Co
         int top = 0, bottom = 0;
         for (int x = x0; x <= x1; x++) top += ch(f.at(x, y0), 8) * 3 > peak, bottom += ch(f.at(x, y1), 8) * 3 > peak;
         const float X0 = ox + x0 * S, X1 = ox + (x1 + 1) * S, Y0 = oy + y0 * S, Y1 = oy + (y1 + 1) * S;
-        if (peak > 128) {  // lit: a glow first
-            const float g = 1.2f * S;
-            const Color glow = mix(bg, colour, 0.25f);
-            if (bottom > top) hd.triangle((X0 + X1) / 2, Y0 - g, X1 + g, Y1 + g, X0 - g, Y1 + g, glow);
-            else hd.triangle(X0 - g, Y0 - g, X1 + g, Y0 - g, (X0 + X1) / 2, Y1 + g, glow);
+        std::pair<float, float> triPts[3];
+        if (bottom > top) {
+            triPts[0] = {(X0 + X1) / 2, Y0}; triPts[1] = {X1, Y1}; triPts[2] = {X0, Y1};
+        } else {
+            triPts[0] = {X0, Y0}; triPts[1] = {X1, Y0}; triPts[2] = {(X0 + X1) / 2, Y1};
         }
-        if (bottom > top) hd.triangle((X0 + X1) / 2, Y0, X1, Y1, X0, Y1, colour);
-        else hd.triangle(X0, Y0, X1, Y0, (X0 + X1) / 2, Y1, colour);
+        if (peak > 128) {  // lit: center "LED bulb" - full green at center, fade to black before corners
+            float ccx = (triPts[0].first + triPts[1].first + triPts[2].first) / 3.f;
+            float ccy = (triPts[0].second + triPts[1].second + triPts[2].second) / 3.f;
+            float maxR = 1.f;
+            for (const auto& p : triPts) maxR = std::max(maxR, std::hypot(p.first - ccx, p.second - ccy));
+            const float pad = 2.5f * S;
+            Rect box{int(std::floor(std::min({triPts[0].first, triPts[1].first, triPts[2].first})) - pad),
+                     int(std::floor(std::min({triPts[0].second, triPts[1].second, triPts[2].second})) - pad),
+                     int(std::ceil(std::max({triPts[0].first, triPts[1].first, triPts[2].first})) + pad + 1),
+                     int(std::ceil(std::max({triPts[0].second, triPts[1].second, triPts[2].second})) + pad + 1)};
+            box = box.intersect(hd.clip);
+            if (!box.empty()) {
+                const int bw = box.width(), bh = box.height();
+                std::vector<float> mask(size_t(bw * bh), 0.f);
+                for (int Y = box.top; Y < box.bottom; Y++) {
+                    for (int X = box.left; X < box.right; X++) {
+                        int cov = 0;
+                        for (int sy = 0; sy < 4; sy++)
+                            for (int sx = 0; sx < 4; sx++)
+                                cov += polyInside(triPts, 3, X + (sx + 0.5f) * 0.25f, Y + (sy + 0.5f) * 0.25f);
+                        if (cov) mask[size_t((Y - box.top) * bw + (X - box.left))] = cov * (1.f / 16.f);
+                    }
+                }
+                std::vector<float> glow = mask;
+                blurMask(glow, bw, bh, std::max(1.f, 1.1f * S));  // the displays' blurred glow
+                constexpr float glowGain = 0.5f;                   // as in the VFD font
+                for (int Y = box.top; Y < box.bottom; Y++) {
+                    for (int X = box.left; X < box.right; X++) {
+                        const size_t idx = size_t((Y - box.top) * bw + (X - box.left));
+                        const float a = mask[idx];
+                        const float gr = glow[idx];
+                        const float ga = gr > 0.001f ? clampf(gr * 2.2f * glowGain, 0.f, 1.f) : 0.f;
+                        const float d = std::hypot(X + 0.5f - ccx, Y + 0.5f - ccy);
+                        const float cf = clampf(1.f - d / (maxR * 0.72f), 0.f, 1.f); // 100%, fade before corners
+                        // The flat triangle: the blurred glow, then the full-colour core.
+                        const Color flat = mix(mix(bg, colour, ga), colour, a);
+                        // The radial triangle: the same glow, then the darkened core.
+                        const Color cur = mix(mix(bg, colour, ga * cf), cf > 0.001f ? mix(rgb(0, 0, 0), colour, cf) : bg,
+                                              cf > 0.001f ? a : 0.f);
+                        // 75% the flat triangle, 25% the radial one.
+                        hd.blend(X, Y, mix(flat, cur, 0.25f), 1.f);
+                    }
+                }
+            }
+        } else {
+            hd.triangle(triPts[0].first, triPts[0].second, triPts[1].first, triPts[1].second,
+                        triPts[2].first, triPts[2].second, colour);
+        }
     }
     drawHoverFrame(hd, ox, oy, f.width, f.height, S, hoverFrame);
 }
@@ -1075,8 +1115,11 @@ void HdRenderer::capture(const EditorView& v) {
         const Color frame = b->frameWidth() > 0 && b->hover() ? b->frameColor() : kNoFrame;
         if (g->name() == "scrButtGif")
             add(r, [=](Hd& hd, float S) { drawScrollArrow(hd, f, r.left * S, r.top * S, S, frame); });
-        else
-            add(r, [=](Hd& hd, float S) { drawButton(hd, f, r.left * S, r.top * S, S, frame); });
+        else {
+            const Rect withShadow{r.left - kButtonShadowPad, r.top - kButtonShadowPad,
+                                  r.right + kButtonShadowPad, r.bottom + kButtonShadowPad};
+            add(withShadow, [=](Hd& hd, float S) { drawButton(hd, f, r.left * S, r.top * S, S, frame); });
+        }
     }
     // The displays, one item per character: its tile, the display shared out between the
     // characters (the gaps split down the middle, the outer tiles reaching kGlowReach past the

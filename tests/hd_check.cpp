@@ -203,6 +203,23 @@ int main(int argc, char** argv) {
         view.button("buttOsc2").setAniIdx(0);
         view.ledAm().setValue(0);
         view.render(classic);
+
+        // one character: its tile and the neighbours its glow reaches, not the whole display
+        hd.capture(view);
+        hd.render(S, full, all);
+        view.lcd().writeText(10, 0, "X", 0);
+        view.render(after);
+        const std::vector<Rect> oneDirty = HdRenderer::changedTiles(classic, after);
+        hd.capture(view);
+        Bitmap one = full;
+        const std::vector<Rect> oneRedrawn = hd.render(S, one, oneDirty);
+        hd.render(S, full, all);
+        check(one.pixels() == full.pixels() && area(oneRedrawn) * 50 < size_t(w) * size_t(h),
+              "  one character changed: same pixels as a full redraw, " +
+                  std::to_string(100.0 * double(area(oneRedrawn)) / (double(w) * h)).substr(0, 4) +
+                  "% of the window redrawn");
+        view.lcd().writeText(10, 0, "I", 0);
+        view.render(classic);
     }
 
     std::printf("Letterbox:\n");

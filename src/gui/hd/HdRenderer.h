@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "Bitmap.h"
@@ -23,7 +24,8 @@ class EditorView;
 
 class HdRenderer {
 public:
-    explicit HdRenderer(TextRenderer& text) : text_(text) {}
+    explicit HdRenderer(TextRenderer& text);
+    ~HdRenderer();
 
     // Note what the controls show (call with the editor's state stable, e.g. under the lock
     // that guards it; this only copies values).
@@ -58,12 +60,19 @@ private:
     struct Item {
         Rect r;  // form coordinates
         std::function<void(Bitmap& out, const Rect& clip, float scale)> draw;
+        // A display's characters are a group (>= 0) of tiles that do not overlap, on whole
+        // window pixels; redrawing one redraws those its glow reaches (`reach`, form
+        // coordinates), and those only.
+        int group = -1;
+        Rect reach;
     };
+    struct SegmentCache;
     TextRenderer& text_;
     std::vector<Item> items_;
     // The panel does not depend on the editor's state: drawn once per scale, copied from after.
     mutable Bitmap panel_;
     mutable double panelScale_ = 0;
+    std::unique_ptr<SegmentCache> segments_;  // the displays' segments, rasterised at the current scale
 };
 
 }  // namespace sq8l::gui

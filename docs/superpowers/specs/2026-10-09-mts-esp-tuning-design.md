@@ -566,8 +566,8 @@ wider = max(embolden * (1 - 0.5 * sharp) * scale, 0)
 
 so **emboldening is deliberately halved at 100% zoom** and fades back in as the
 scale passes 200%. The contrast push already gives stems solid cores at small
-sizes, so the same numeric `embolden` reads lighter at 100% and heavier at 300%
-than it did before #26. Pick it by eye at 100% and check it at 300%; do not copy
+sizes, so the same numeric `embolden` reads lighter at 100% and heavier at 400%
+than it did before #26. Pick it by eye at 100% and check it at 400%; do not copy
 0.33 across and assume it matches.
 
 Either way, `Font::bold` semantics are deliberately **not** changed:
@@ -586,7 +586,7 @@ drawn menus and dialogs, and as the source of the dirty rectangles.
 
 So there is no longer a mode question. The scale label is a windowed `Label`
 drawn by the text renderer, with `HdPanel` drawing only the panel artwork, and it
-must be confirmed on screen rather than assumed — at 100% and at 300%, where the
+must be confirmed on screen rather than assumed — at 100% and at 400%, where the
 grid fitting above behaves differently. `sq8l_hd_check` renders without a window
 and is the cheap way to check; note #26 changes it (+28/−7), so build the check
 on its updated form.
@@ -650,5 +650,5 @@ component; the 0BSD text is short.
 | PR #26 overlaps the GUI half | Engine work (§1–§6) proceeds against `main` now; GUI work (§7–§8) is built on top of #26. The clash table is in *Dependencies*. |
 | Dropping OPTIONS from the oracle comparison loses an assertion | Deliberate: GUI differential parity is not a project goal. The removal is narrow — every other popup still compares against the oracle. |
 | A menu item silently wired to the wrong setting | Indices recorded at push time rather than hard-coded, plus the one wiring assertion in *Testing*. |
-| Emphasis style chosen on paper rather than on screen | Left open in §7b; the `Label::embolden` plumbing is the last step and is dropped if italic or plain wins. If bold is chosen, #26's grid fitting halves it at 100%, so the value is picked by eye at 100% and checked at 300%. |
+| Emphasis style chosen on paper rather than on screen | Left open in §7b; the `Label::embolden` plumbing is the last step and is dropped if italic or plain wins. If bold is chosen, #26's grid fitting halves it at 100%, so the value is picked by eye at 100% and checked at 400%. |
 | ~~MTS-ESP licence unverified~~ | Resolved: 0BSD, vendoring is unconditional. |

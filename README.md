@@ -77,7 +77,7 @@ code and verified against the original plugin running inside an x86 emulator.
   instance was left — its page, view and parameter — in the project, so it opens there again.
   The four LFOs share one view and the four envelopes another, by mouse as well as by key:
   moving to the next LFO keeps the view you were reading.
-- **Window size:** the editor can be enlarged from 100% to 300% with OPTIONS → *Zoom* (or
+- **Window size:** the editor can be enlarged from 100% to 400% with OPTIONS → *Zoom* (or
   the window's corner, where the host allows it). It is drawn at the window's resolution
   rather than enlarged: the panel (labels, signal lines, frames, logo) as vector shapes
   measured from the original's picture, the knobs, buttons, LEDs and both displays from

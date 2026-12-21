@@ -299,7 +299,8 @@ void EditorController::buildMenus() {
     MenuNode zoom = item("Zoom", 0, nullptr);
     auto zoomClick = [this](MenuNode& n) { this->zoomClick(n); };
     for (const auto& z : {std::pair<const char*, int>{"100%", 100}, {"125%", 125}, {"150%", 150},
-                          {"175%", 175}, {"200%", 200}, {"250%", 250}, {"300%", 300}})
+                          {"175%", 175}, {"200%", 200}, {"250%", 250}, {"300%", 300},
+                          {"350%", 350}, {"400%", 400}})
         zoom.items.push_back(item(z.first, z.second, zoomClick, true, true));
     iZoom = o.size();
     o.push_back(zoom);

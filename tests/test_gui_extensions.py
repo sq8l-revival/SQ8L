@@ -16,7 +16,7 @@ what it adds:
     (envelope flags bit 5) in place of MODE-, T1-T4 note values while it is on (issue #42);
   * OPTIONS "Output gain": a cut of this instance's output, also kept in SQ8L.ini as the
     cut a newly created instance starts at (issue #52);
-  * OPTIONS "Zoom" ([port] zoom): the editor's size, 100% to 300%;
+  * OPTIONS "Zoom" ([port] zoom): the editor's size, 100% to 400%;
   * the knobs a display page has no parameter for are marked inactive (drawn faded);
   * OPTIONS "Mouse" -> "Hide cursor when editing": the cursor is hidden and pinned for the
     length of a knob turn, so the turn has no bounds, and comes back where it started;
